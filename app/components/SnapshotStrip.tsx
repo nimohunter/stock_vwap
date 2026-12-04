@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { DailyBar } from '@/app/lib/bars';
 import { rsiSeries, atrSeries, dmiSeries, lastVal } from '@/app/lib/indicators';
 import { computeEMA } from '@/app/lib/vwap';
+import { extensionFromEma20, trendRegime, TrendRegime, upDownVolumeRatio } from '@/app/lib/marketStructure';
 
 interface Props {
   symbol: string;
@@ -21,6 +22,14 @@ function Chip({ label, value, tone = 'text-slate-200', hint }: { label: string; 
 
 const pctTone = (v: number) => (v >= 0 ? 'text-green-400' : 'text-red-400');
 const pct = (v: number) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%`;
+
+const REGIME_TONE: Record<TrendRegime, string> = {
+  'strong bullish': 'text-green-400',
+  bullish: 'text-green-300',
+  transition: 'text-slate-300',
+  bearish: 'text-red-300',
+  'strong bearish': 'text-red-400',
+};
 
 export default function SnapshotStrip({ symbol, bars }: Props) {
   const [copied, setCopied] = useState(false);
@@ -75,6 +84,9 @@ export default function SnapshotStrip({ symbol, bars }: Props) {
       atrNow,
       atrPct: atrNow !== null ? atrNow / last.close : null,
       volRatio,
+      upDown: upDownVolumeRatio(bars, 10),
+      trend: trendRegime(bars),
+      ext20: extensionFromEma20(bars),
     };
   }, [bars]);
 
@@ -133,6 +145,30 @@ export default function SnapshotStrip({ symbol, bars }: Props) {
           label="Vol"
           value={`${snap.volRatio.toFixed(2)}× 20d avg`}
           tone={snap.volRatio >= 1.5 ? 'text-amber-300' : 'text-slate-200'}
+        />
+      )}
+      {snap.upDown !== null && (
+        <Chip
+          label="Up/Down Vol 10D"
+          value={`${snap.upDown.toFixed(2)}×`}
+          tone={snap.upDown >= 1.5 ? 'text-green-400' : snap.upDown <= 0.67 ? 'text-red-400' : 'text-slate-200'}
+          hint="Volume on up days ÷ volume on down days over the last 10 sessions. Above 1.5 = accumulation (buyers active); below 0.67 = distribution (sellers active)."
+        />
+      )}
+      {snap.trend && (
+        <Chip
+          label="Trend SMA 50/200"
+          value={snap.trend.regime}
+          tone={REGIME_TONE[snap.trend.regime]}
+          hint={`Bullish = price above SMA 50 (${snap.trend.sma50.toFixed(2)}) and SMA 200 (${snap.trend.sma200.toFixed(2)}); strong = also price > EMA 20 (${snap.trend.ema20.toFixed(2)}) > SMA 50 > SMA 200. Bearish is the mirror. Anything else = transition. Stricter than the rating's vote-based regime.`}
+        />
+      )}
+      {snap.ext20 !== null && (
+        <Chip
+          label="vs EMA 20"
+          value={`${snap.ext20 >= 0 ? '+' : ''}${snap.ext20.toFixed(2)} ATR`}
+          tone={Math.abs(snap.ext20) >= 1.5 ? 'text-amber-300' : 'text-slate-200'}
+          hint="Distance of the close from the 20-day EMA in ATR units. Beyond ±1.5 ATR the move is stretched: a new entry in that direction risks chasing, and a pullback toward the EMA is more likely."
         />
       )}
       <button

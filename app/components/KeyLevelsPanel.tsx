@@ -14,6 +14,7 @@ interface Props {
 const GROUP_STYLE: Record<LevelGroup, string> = {
   ma: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30',
   vwap: 'bg-blue-500/10 text-blue-300 border-blue-500/30',
+  volume: 'bg-amber-500/10 text-amber-200 border-amber-500/30',
   options: 'bg-sky-500/10 text-sky-300 border-sky-500/30',
   range: 'bg-purple-500/10 text-purple-300 border-purple-500/30',
 };
@@ -109,8 +110,10 @@ export default function KeyLevelsPanel({ symbol, bars, options, anchored }: Prop
         <span className="text-red-400">Red</span> = resistance above the price,{' '}
         <span className="text-green-400">green</span> = support below,{' '}
         <span className="text-amber-300">amber</span> = within 0.5% of the price. Levels less than 1% apart merge into
-        one zone; a zone with many sources is usually stronger than a single line. MA, VWAP and range levels use the
-        last daily close; options levels
+        one zone; a zone with many sources is usually stronger than a single line. POC = the price with the most
+        volume over 20 days; VAH/VAL = the range holding 70% of that volume. The volume profile is built from daily
+        bars, so it spreads each day&apos;s volume evenly over its high–low range. MA, VWAP, volume and range levels use
+        the last daily close; options levels
         {options?.asOf ? ` are from the ${options.asOf.slice(0, 10)} snapshot and` : ''} can lag the price. Not
         investment advice.
       </p>

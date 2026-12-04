@@ -11,6 +11,7 @@ import FundamentalsPanel from './components/FundamentalsPanel';
 import SnapshotStrip from './components/SnapshotStrip';
 import MuuEstimator from './components/MuuEstimator';
 import KeyLevelsPanel from './components/KeyLevelsPanel';
+import TradePlanPanel from './components/TradePlanPanel';
 import { DailyBar } from './lib/bars';
 import { VwapBands } from './lib/vwap';
 import { RsResult } from './lib/relativeStrength';
@@ -353,6 +354,14 @@ export default function Home() {
               />
             </div>
             <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} />
+            <TradePlanPanel
+              key={symbol}
+              symbol={symbol}
+              bars={bars}
+              options={options}
+              anchored={anchoredLevel}
+              earningsDate={fundamentals?.earnings.upcoming?.date ?? null}
+            />
             <StatsPanel currentPrice={currentPrice} bands={lastBands} />
             <MuuEstimator symbol={symbol} bands={lastBands} />
             {options && <OptionsLevelsPanel symbol={symbol} options={options} currentPrice={currentPrice} />}

@@ -72,8 +72,10 @@ describe('computeKeyLevels', () => {
     expect(r.price).toBeCloseTo(199.5);
     expect(r.resistance.every((z) => z.price > r.price)).toBe(true);
     expect(r.support.every((z) => z.price < r.price)).toBe(true);
-    expect(r.resistance[0].price).toBeLessThan(r.resistance[r.resistance.length - 1].price);
-    expect(r.support[0].price).toBeGreaterThan(r.support[r.support.length - 1].price);
+    // Nearest first: resistance ascends, support descends.
+    r.resistance.slice(1).forEach((z, i) => expect(z.price).toBeGreaterThan(r.resistance[i].price));
+    r.support.slice(1).forEach((z, i) => expect(z.price).toBeLessThan(r.support[i].price));
+    expect(r.support.length).toBeGreaterThan(1);
     expect(r.resistance.flatMap((z) => z.levels.map((l) => l.label))).toContain('Call wall');
     expect(r.support.flatMap((z) => z.levels.map((l) => l.label))).toContain('Put wall');
   });

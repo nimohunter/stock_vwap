@@ -3,15 +3,18 @@
  * about, gathered into one price-sorted ladder around the last close.
  *
  * Sources: moving averages, the 1Y rolling VWAP and its ±1σ bands, an optional
- * anchored VWAP, the options walls / gamma flip, and the 20-day / 52-week range.
+ * anchored VWAP, a VWAP anchored to the highest-volume day of the last 20 sessions,
+ * the 20-day volume profile (POC / value area), the options walls / gamma flip, the
+ * previous day's high/low/close, and the 5-day / 20-day / 52-week range.
  * Levels closer together than `clusterPct` merge into one zone, because traders
  * treat a stack of nearby levels as a single area, not separate lines.
  */
 import { DailyBar } from './bars';
 import { computeEMA, computeRollingVwapBands, computeSMA } from './vwap';
 import { atrSeries, lastVal } from './indicators';
+import { highVolumeAnchor, volumeProfile } from './marketStructure';
 
-export type LevelGroup = 'ma' | 'vwap' | 'options' | 'range';
+export type LevelGroup = 'ma' | 'vwap' | 'volume' | 'options' | 'range';
 
 export interface KeyLevel {
   price: number;
@@ -83,6 +86,16 @@ export function collectLevels(
     add(b.lower1, '1Y VWAP −1σ', 'vwap');
   }
   if (anchored) add(anchored.vwap, `Anchored VWAP (${anchored.from})`, 'vwap');
+  // Skip the automatic anchor when the user already anchored on the same day.
+  const hv = highVolumeAnchor(bars, 20);
+  if (hv && hv.date !== anchored?.from) add(hv.vwap, `High-volume AVWAP (${hv.date})`, 'vwap');
+
+  const vp = volumeProfile(bars, 20);
+  if (vp) {
+    add(vp.poc, '20D POC', 'volume');
+    add(vp.vah, '20D VAH', 'volume');
+    add(vp.val, '20D VAL', 'volume');
+  }
 
   if (options) {
     add(options.callWall, 'Call wall', 'options');
@@ -98,6 +111,17 @@ export function collectLevels(
       low: slice.length ? Math.min(...slice.map((x) => x.low)) : null,
     };
   };
+  if (bars.length >= 2) {
+    const prev = bars[bars.length - 2];
+    add(prev.high, 'Prev day high', 'range');
+    add(prev.low, 'Prev day low', 'range');
+    add(prev.close, 'Prev day close', 'range');
+  }
+  if (bars.length >= 5) {
+    const r5 = range(5);
+    add(r5.high, '5-day high', 'range');
+    add(r5.low, '5-day low', 'range');
+  }
   if (bars.length >= 20) {
     const r20 = range(20);
     add(r20.high, '20-day high', 'range');

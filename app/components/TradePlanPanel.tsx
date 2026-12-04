@@ -1,0 +1,188 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { DailyBar } from '@/app/lib/bars';
+import { computeKeyLevels, OptionsLevelsInput } from '@/app/lib/keyLevels';
+import { trendRegime } from '@/app/lib/marketStructure';
+import { CheckLevel, evaluateTrade, validateTrade } from '@/app/lib/tradePlan';
+
+interface Props {
+  symbol: string;
+  bars: DailyBar[];
+  options: OptionsLevelsInput | null;
+  anchored: { vwap: number; from: string } | null;
+  earningsDate: string | null;
+}
+
+const CHECK_STYLE: Record<CheckLevel, { icon: string; cls: string }> = {
+  ok: { icon: '✓', cls: 'text-green-400' },
+  warn: { icon: '!', cls: 'text-amber-300' },
+  bad: { icon: '✕', cls: 'text-red-400' },
+};
+
+const f2 = (v: number) => v.toFixed(2);
+const money = (v: number) => `$${v.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+
+function Field({ label, value, onChange, hint }: { label: string; value: string; onChange: (v: string) => void; hint?: string }) {
+  return (
+    <label className="flex flex-col gap-0.5" title={hint}>
+      <span className="text-[10px] uppercase tracking-wide text-slate-500">{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step="any"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-28 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm tabular-nums text-white focus:outline-none focus:border-blue-500"
+      />
+    </label>
+  );
+}
+
+function Stat({ label, value, sub, tone = 'text-white' }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div>
+      <p className="text-slate-400 text-xs uppercase tracking-wide mb-0.5">{label}</p>
+      <p className={`font-bold tabular-nums ${tone}`}>{value}</p>
+      {sub && <p className="text-[11px] text-slate-500 tabular-nums">{sub}</p>}
+    </div>
+  );
+}
+
+/** Render with key={symbol}: the example inputs are derived once from the bars on mount. */
+export default function TradePlanPanel({ symbol, bars, options, anchored, earningsDate }: Props) {
+  const levels = useMemo(
+    () => computeKeyLevels(bars, options, anchored, { perSide: Number.POSITIVE_INFINITY }),
+    [bars, options, anchored],
+  );
+  const trend = useMemo(() => trendRegime(bars), [bars]);
+
+  // Example starting values: entry at the last close, stop 1.5 ATR away, target 3 ATR away (2R).
+  const [inputs, setInputs] = useState(() => {
+    const close = bars[bars.length - 1]?.close ?? 0;
+    const atr = levels?.atr ?? close * 0.02;
+    return {
+      entry: f2(close),
+      stop: f2(close - 1.5 * atr),
+      target: f2(close + 3 * atr),
+      risk: '500',
+      hold: '10',
+    };
+  });
+  const set = (k: keyof typeof inputs) => (v: string) => setInputs((s) => ({ ...s, [k]: v }));
+
+  if (!levels) return null;
+
+  const t = {
+    entry: parseFloat(inputs.entry),
+    stop: parseFloat(inputs.stop),
+    target: parseFloat(inputs.target),
+    riskUsd: parseFloat(inputs.risk) || null,
+    holdDays: parseFloat(inputs.hold) || null,
+  };
+  const error = validateTrade(t);
+  const plan = error
+    ? null
+    : evaluateTrade(t, {
+        zones: [...levels.resistance, ...levels.atPrice, ...levels.support],
+        atr: levels.atr,
+        ema20: trend?.ema20 ?? null,
+        regime: trend?.regime ?? null,
+        lastDate: levels.date,
+        earningsDate,
+      });
+
+  return (
+    <div className="bg-slate-800 border border-slate-700 rounded-lg mt-4 px-4 py-3">
+      <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+        <span className="text-sm font-semibold text-slate-200">
+          {symbol} Trade Plan Check
+          {plan && (
+            <span
+              className={`ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                plan.direction === 'long' ? 'bg-green-500/15 text-green-300' : 'bg-red-500/15 text-red-300'
+              }`}
+            >
+              {plan.direction.toUpperCase()}
+            </span>
+          )}
+        </span>
+        <span className="text-[11px] text-slate-500">
+          Starts with example values (stop 1.5 ATR, target 3 ATR) — replace them with your own plan
+        </span>
+      </div>
+
+      <div className="flex flex-wrap gap-3 mb-3">
+        <Field label="Entry" value={inputs.entry} onChange={set('entry')} />
+        <Field label="Stop" value={inputs.stop} onChange={set('stop')} hint="The price that proves the idea wrong" />
+        <Field label="Target" value={inputs.target} onChange={set('target')} hint="Above the entry = long, below = short" />
+        <Field label="Risk $" value={inputs.risk} onChange={set('risk')} hint="Dollars you accept to lose if the stop is hit" />
+        <Field label="Hold (days)" value={inputs.hold} onChange={set('hold')} hint="Planned holding time in calendar days, for the earnings check" />
+      </div>
+
+      {error && <p className="text-sm text-red-400">{error}</p>}
+
+      {plan && (
+        <>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-sm mb-3">
+            <Stat
+              label="Risk / share"
+              value={f2(plan.riskPerShare)}
+              sub={`${plan.riskPct.toFixed(2)}%${plan.stopAtr !== null ? ` · ${plan.stopAtr.toFixed(2)} ATR` : ''}`}
+              tone="text-red-400"
+            />
+            <Stat
+              label="Reward / share"
+              value={f2(plan.rewardPerShare)}
+              sub={`${plan.rewardPct.toFixed(2)}%${plan.targetAtr !== null ? ` · ${plan.targetAtr.toFixed(2)} ATR` : ''}`}
+              tone="text-green-400"
+            />
+            <Stat label="R:R" value={`${plan.rr.toFixed(2)} : 1`} tone={plan.rr >= 2 ? 'text-green-400' : plan.rr >= 1 ? 'text-white' : 'text-amber-300'} />
+            <Stat
+              label="Breakeven win rate"
+              value={`${(plan.breakevenWinRate * 100).toFixed(1)}%`}
+              sub="win more often than this to profit"
+            />
+            <Stat
+              label="Shares"
+              value={plan.shares !== null ? plan.shares.toLocaleString('en-US') : '—'}
+              sub={plan.notional !== null ? `${money(plan.notional)} position` : 'enter Risk $'}
+            />
+            <div>
+              <p className="text-slate-400 text-xs uppercase tracking-wide mb-0.5" title="Expected value per trade, in units of risk (R), if you win this often">
+                EV by win rate
+              </p>
+              <div className="flex gap-1.5 flex-wrap">
+                {plan.evByWinRate.map((e) => (
+                  <span
+                    key={e.winRate}
+                    className={`text-[11px] tabular-nums px-1 rounded ${e.evR > 0 ? 'bg-green-500/10 text-green-300' : 'bg-red-500/10 text-red-300'}`}
+                    title={`If you win ${(e.winRate * 100).toFixed(0)}% of the time, each trade earns ${e.evR.toFixed(2)}R on average`}
+                  >
+                    {(e.winRate * 100).toFixed(0)}%: {e.evR >= 0 ? '+' : ''}
+                    {e.evR.toFixed(2)}R
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <ul className="flex flex-col gap-1 text-sm">
+            {plan.checks.map((c, i) => (
+              <li key={i} className="flex gap-2">
+                <span className={`font-bold w-3 shrink-0 ${CHECK_STYLE[c.level].cls}`}>{CHECK_STYLE[c.level].icon}</span>
+                <span className="text-slate-300">{c.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <p className="text-[11px] text-slate-500 mt-3">
+        Checks follow the trade-plan-griller rules: stop outside {`0.35`} ATR of noise, stop behind a key level, no key
+        level blocking the target, entry within 1.5 ATR of EMA 20, trade with the SMA 50/200 trend, and no earnings
+        inside the hold. Levels come from the Key Levels panel. EV = win rate × R:R − loss rate. Not investment advice.
+      </p>
+    </div>
+  );
+}
