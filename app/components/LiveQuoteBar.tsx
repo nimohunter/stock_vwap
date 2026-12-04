@@ -17,7 +17,7 @@ const SESSION_STYLE: Record<Session, string> = {
   pre: 'bg-sky-500/15 text-sky-300',
   regular: 'bg-green-500/15 text-green-300',
   post: 'bg-purple-500/15 text-purple-300',
-  overnight: 'bg-slate-600/30 text-slate-300',
+  overnight: 'bg-indigo-500/20 text-indigo-300',
   weekend: 'bg-slate-600/30 text-slate-300',
 };
 
@@ -25,7 +25,10 @@ const localTime = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hou
 
 export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh, lastClose, lastBarDate }: Props) {
   const change = quote ? (quote.price / lastClose - 1) * 100 : null;
-  const noNewTrades = quote && (quote.nowSession === 'overnight' || quote.nowSession === 'weekend');
+  const now = quote?.nowSession;
+  const usingTiingo = quote?.source === 'tiingo';
+  // Show the note whenever the market is closed or overnight and no overnight price is shown.
+  const stalePrice = quote && (now === 'weekend' || (now === 'overnight' && !usingTiingo));
   const dataBehind = quote && quote.regularDate > lastBarDate;
 
   return (
@@ -43,6 +46,7 @@ export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh,
             </span>
             <span className={`text-[11px] font-medium px-1.5 py-0.5 rounded ${SESSION_STYLE[quote.session]}`}>
               {quoteLabel(quote)}
+              {usingTiingo && ' · Tiingo'}
             </span>
             {quote.extHigh !== null && quote.extLow !== null && (
               <span className="text-[11px] text-slate-400 tabular-nums" title="High and low of all pre/post-market trades after the latest regular-session close">
@@ -67,11 +71,32 @@ export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh,
         </div>
       </div>
 
-      {noNewTrades && (
+      {stalePrice && now === 'weekend' && (
         <p className="text-[11px] text-slate-400">
-          Now: <span className="text-slate-300">{SESSION_LABEL[quote.nowSession]}</span>. Yahoo has no overnight
-          (20:00–04:00 ET) trades, so this is the last {SESSION_LABEL[quote.session].toLowerCase()} price. New prices
-          start at the 04:00 ET pre-market open.
+          Now: <span className="text-slate-300">Weekend</span>. No session trades until Sunday 20:00 ET (overnight) or
+          Monday 04:00 ET (pre-market).
+        </p>
+      )}
+      {stalePrice && now === 'overnight' && (
+        <p className="text-[11px] text-slate-400">
+          Now: <span className="text-slate-300">Overnight</span>. Yahoo has no overnight (20:00–04:00 ET) trades, so this
+          is the last {SESSION_LABEL[quote.session].toLowerCase()} price.{' '}
+          {quote.overnightFeed === 'off' && (
+            <>
+              To see overnight prices, add a free Tiingo key as <code>TIINGO_API_KEY</code> in <code>.env.local</code>{' '}
+              and restart the dev server (local use only: Tiingo&apos;s free plan does not allow showing prices on a
+              public site).
+            </>
+          )}
+          {quote.overnightFeed === 'error' && <span className="text-red-400">The Tiingo overnight request failed.</span>}
+          {quote.overnightFeed === 'no-newer' && 'Tiingo has no newer overnight price for this ticker.'}
+        </p>
+      )}
+      {usingTiingo && (
+        <p className="text-[11px] text-slate-400">
+          Overnight price from Tiingo&apos;s 24x5 feed. It is the last trade or the bid/ask mid
+          {quote.bid != null && quote.ask != null && ` (bid ${quote.bid.toFixed(2)} / ask ${quote.ask.toFixed(2)})`}.
+          Overnight volume is thin, so this price can move far on few shares.
         </p>
       )}
       {dataBehind && (

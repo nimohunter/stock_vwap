@@ -6,6 +6,12 @@
  * overnight session (20:00–04:00 ET). During overnight the newest price is the last
  * after-hours trade.
  *
+ * Overnight prices come from Tiingo's free "24x5 Consolidated Real-time" feed, only when
+ * TIINGO_API_KEY is set (server-side). Tiingo's free plan is licensed for internal use
+ * only, so set the key in .env.local for local use, not on the public Vercel deployment.
+ * Tiingo's `tngoLast` is the last trade OR the bid/ask mid when Tiingo judges the mid a
+ * good proxy, so an overnight price is labelled as such.
+ *
  * The daily bars in app/data and every indicator stay regular-session only. The live
  * quote is shown next to them, never mixed into them.
  */
@@ -18,8 +24,18 @@ export interface LiveQuote {
   price: number;
   /** Unix ms of that trade's 1-minute bar. */
   time: number;
-  /** Session the last trade happened in. */
-  session: Exclude<Session, 'overnight' | 'weekend'>;
+  /** Session the last price comes from. */
+  session: Exclude<Session, 'weekend'>;
+  /** Where the price comes from. */
+  source: 'yahoo' | 'tiingo';
+  /**
+   * Overnight feed status: 'off' = no TIINGO_API_KEY; 'idle' = not overnight, not called;
+   * 'used' = Tiingo price shown; 'no-newer' = Tiingo had nothing newer than Yahoo; 'error'.
+   */
+  overnightFeed: 'off' | 'idle' | 'used' | 'no-newer' | 'error';
+  /** Bid / ask from the overnight feed (not executable quotes). */
+  bid?: number | null;
+  ask?: number | null;
   /** Session at the moment of the request. */
   nowSession: Session;
   /** Latest regular-session price (the close once the session ends). */
@@ -166,6 +182,8 @@ export function parseYahooChart(json: YahooChart, now: number): LiveQuote {
     time,
     // A trade is never stamped overnight/weekend by Yahoo; if the clock says so, call it post.
     session: lastSession === 'pre' || lastSession === 'regular' ? lastSession : 'post',
+    source: 'yahoo',
+    overnightFeed: 'off',
     nowSession: sessionAt(now),
     regularPrice,
     regularTime,
@@ -173,5 +191,51 @@ export function parseYahooChart(json: YahooChart, now: number): LiveQuote {
     extHigh,
     extLow,
     fetchedAt: now,
+  };
+}
+
+export interface TiingoQuote {
+  price: number;
+  time: number;
+  bid: number | null;
+  ask: number | null;
+}
+
+const numOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/**
+ * Parse Tiingo's /tiingo/equity/intraday response (an array of objects, or one object).
+ * Returns null when there is no usable price. Timestamps carry nanoseconds
+ * ("2019-01-30T10:33:38.186520297-05:00"); they are cut to milliseconds before parsing.
+ */
+export function parseTiingo(json: unknown, symbol: string): TiingoQuote | null {
+  const rows = Array.isArray(json) ? json : [json];
+  const row = rows.find(
+    (r): r is Record<string, unknown> =>
+      typeof r === 'object' && r !== null && String((r as Record<string, unknown>).ticker ?? '').toUpperCase() === symbol.toUpperCase(),
+  );
+  if (!row) return null;
+  const price = numOrNull(row.tngoLast) ?? numOrNull(row.last);
+  if (price === null || price <= 0 || typeof row.timestamp !== 'string') return null;
+  const time = Date.parse(row.timestamp.replace(/(\.\d{3})\d+/, '$1'));
+  if (!Number.isFinite(time)) return null;
+  return { price, time, bid: numOrNull(row.lqBidPrice) ?? numOrNull(row.bidPrice), ask: numOrNull(row.lqAskPrice) ?? numOrNull(row.askPrice) };
+}
+
+/** Use the Tiingo price when it is newer than Yahoo's last trade. */
+export function mergeOvernight(q: LiveQuote, t: TiingoQuote | null): LiveQuote {
+  if (!t || t.time <= q.time) return { ...q, overnightFeed: 'no-newer' };
+  const s = sessionAt(t.time);
+  return {
+    ...q,
+    price: t.price,
+    time: t.time,
+    session: s === 'weekend' ? 'post' : s,
+    source: 'tiingo',
+    overnightFeed: 'used',
+    bid: t.bid,
+    ask: t.ask,
+    extHigh: q.extHigh === null ? t.price : Math.max(q.extHigh, t.price),
+    extLow: q.extLow === null ? t.price : Math.min(q.extLow, t.price),
   };
 }
