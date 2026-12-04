@@ -5,6 +5,8 @@ import { RsResult } from '@/app/lib/relativeStrength';
 interface Props {
   symbol: string;
   rs: RsResult;
+  /** Optional second comparison against the stock's own sector ETF (e.g. MU → SMH). */
+  sectorRs?: RsResult | null;
 }
 
 const STATE_STYLE: Record<RsResult['state'], { label: string; cls: string }> = {
@@ -13,21 +15,26 @@ const STATE_STYLE: Record<RsResult['state'], { label: string; cls: string }> = {
   neutral: { label: 'RS Neutral', cls: 'bg-slate-600/30 text-slate-400' },
 };
 
-export default function RelativeStrengthBadge({ symbol, rs }: Props) {
+function RsBlock({ symbol, rs, what }: { symbol: string; rs: RsResult; what: string }) {
   const state = STATE_STYLE[rs.state];
   const perfs = rs.relPerf.filter((p) => p.value !== null);
 
   return (
-    <div className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 flex flex-col gap-1.5 min-w-[220px]">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-[11px] text-slate-500">Relative Strength vs {rs.benchmark}</span>
+        <span className="text-[11px] text-slate-500">
+          Relative Strength vs {rs.benchmark} <span className="text-slate-600">({what})</span>
+        </span>
         <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${state.cls}`}>
           {rs.extreme ? `${state.label} · Extreme` : state.label}
         </span>
       </div>
 
       {perfs.length > 0 && (
-        <div className="flex items-stretch gap-2" title={`Change in the ${symbol}/${rs.benchmark} price ratio over each window — positive = outperforming the market.`}>
+        <div
+          className="flex items-stretch gap-2"
+          title={`Change in the ${symbol}/${rs.benchmark} price ratio over each window — positive = outperforming the ${what}.`}
+        >
           {perfs.map((p) => {
             const up = (p.value as number) >= 0;
             return (
@@ -52,6 +59,19 @@ export default function RelativeStrengthBadge({ symbol, rs }: Props) {
           ({rs.trendStrength} relative trend)
         </span>
       </div>
+    </div>
+  );
+}
+
+export default function RelativeStrengthBadge({ symbol, rs, sectorRs = null }: Props) {
+  return (
+    <div className="bg-slate-800 border border-slate-700 rounded-lg px-4 py-3 flex flex-col gap-3 min-w-[220px]">
+      <RsBlock symbol={symbol} rs={rs} what="market" />
+      {sectorRs && (
+        <div className="border-t border-slate-700 pt-3">
+          <RsBlock symbol={symbol} rs={sectorRs} what="sector" />
+        </div>
+      )}
     </div>
   );
 }

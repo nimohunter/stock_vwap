@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import StatsPanel from './components/StatsPanel';
@@ -10,6 +10,7 @@ import OptionsLevelsPanel from './components/OptionsLevelsPanel';
 import FundamentalsPanel from './components/FundamentalsPanel';
 import SnapshotStrip from './components/SnapshotStrip';
 import MuuEstimator from './components/MuuEstimator';
+import KeyLevelsPanel from './components/KeyLevelsPanel';
 import { DailyBar } from './lib/bars';
 import { VwapBands } from './lib/vwap';
 import { RsResult } from './lib/relativeStrength';
@@ -66,7 +67,11 @@ function useKeyedResource<T>(
 // Pure response extractors (module-level → stable identity for the effect deps).
 const pickAnchored = (d: Record<string, unknown>) => (d.anchoredBands ?? []) as VwapBands[];
 const pickFundamentals = (d: Record<string, unknown>) => (d.fundamentals ?? null) as Fundamentals | null;
-const pickRs = (d: Record<string, unknown>) => (d.rs ?? null) as RsResult | null;
+const pickRs = (d: Record<string, unknown>) => ({
+  rs: (d.rs ?? null) as RsResult | null,
+  sectorRs: (d.sectorRs ?? null) as RsResult | null,
+});
+const NO_RS = { rs: null, sectorRs: null };
 const pickOptions = (d: Record<string, unknown>) => (d.options ?? null) as OptionsSummary | null;
 
 export default function Home() {
@@ -161,7 +166,7 @@ export default function Home() {
     [] as VwapBands[],
   );
   const fundamentals = useKeyedResource(gate(`/api/fundamentals?symbol=${symbol}`), symbol, pickFundamentals, null);
-  const rs = useKeyedResource(gate(`/api/relative-strength?symbol=${symbol}`), symbol, pickRs, null);
+  const { rs, sectorRs } = useKeyedResource(gate(`/api/relative-strength?symbol=${symbol}`), symbol, pickRs, NO_RS);
   const options = useKeyedResource(gate(`/api/options-levels?symbol=${symbol}`), symbol, pickOptions, null);
 
   const pastEarnings = fundamentals?.earnings.past ?? [];
@@ -176,6 +181,13 @@ export default function Home() {
   const handleAnchorSelect = useCallback((date: string) => setAnchor(date), []);
 
   const toggleMa = (k: MaKey) => setMa((m) => ({ ...m, [k]: !m[k] }));
+
+  // Last anchored-VWAP value, for the key-levels ladder (memoized: the panel recomputes on identity change).
+  const lastAnchored = anchoredBands.length ? anchoredBands[anchoredBands.length - 1] : null;
+  const anchoredLevel = useMemo(
+    () => (anchor && lastAnchored ? { vwap: lastAnchored.vwap, from: anchor } : null),
+    [anchor, lastAnchored],
+  );
 
   const currentPrice = bars.length ? bars[bars.length - 1].close : 0;
   const lastBands = vwapBands.length ? vwapBands[vwapBands.length - 1] : null;
@@ -320,7 +332,7 @@ export default function Home() {
               <div className="flex-1 min-w-0">
                 <SentimentRating symbol={symbol} bars={bars} />
               </div>
-              {rs && <RelativeStrengthBadge symbol={symbol} rs={rs} />}
+              {rs && <RelativeStrengthBadge symbol={symbol} rs={rs} sectorRs={sectorRs} />}
             </div>
             <SnapshotStrip symbol={symbol} bars={bars} />
             <div className="bg-slate-800 rounded-lg p-2">
@@ -340,6 +352,7 @@ export default function Home() {
                 showMacd={ma.macd}
               />
             </div>
+            <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} />
             <StatsPanel currentPrice={currentPrice} bands={lastBands} />
             <MuuEstimator symbol={symbol} bands={lastBands} />
             {options && <OptionsLevelsPanel symbol={symbol} options={options} currentPrice={currentPrice} />}
