@@ -29,10 +29,12 @@ export interface LiveQuote {
   /** Where the price comes from. */
   source: 'yahoo' | 'tiingo';
   /**
-   * Overnight feed status: 'off' = no TIINGO_API_KEY; 'idle' = not overnight, not called;
-   * 'used' = Tiingo price shown; 'no-newer' = Tiingo had nothing newer than Yahoo; 'error'.
+   * Overnight feed status: 'off' = no TIINGO_API_KEY (or no LIVE_QUOTE_SECRET on Vercel);
+   * 'locked' = owner-only, this browser sent no secret; 'denied' = wrong secret;
+   * 'idle' = not overnight, not called; 'used' = Tiingo price shown;
+   * 'no-newer' = Tiingo had nothing newer than Yahoo; 'error'.
    */
-  overnightFeed: 'off' | 'idle' | 'used' | 'no-newer' | 'error';
+  overnightFeed: 'off' | 'locked' | 'denied' | 'idle' | 'used' | 'no-newer' | 'error';
   /** Bid / ask from the overnight feed (not executable quotes). */
   bid?: number | null;
   ask?: number | null;

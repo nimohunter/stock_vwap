@@ -32,6 +32,8 @@ const MA_KEYS = ['sma20', 'sma50', 'sma200', 'cloud', 'macd'] as const;
 type MaKey = (typeof MA_KEYS)[number];
 
 const STORAGE_KEY = 'vwap-view';
+// Owner secret for private overnight prices (see app/lib/liveQuoteAccess.ts). Kept only in this browser.
+const SECRET_STORAGE_KEY = 'live-quote-secret';
 
 function staleDays(lastBarDate: string): number {
   const lastMs = new Date(lastBarDate + 'T00:00:00Z').getTime();
@@ -88,6 +90,7 @@ export default function Home() {
     sma20: false, sma50: false, sma200: false, cloud: false, macd: false,
   });
   const [anchor, setAnchor] = useState<string | null>(null);
+  const [liveSecret, setLiveSecret] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   // Restore view state once on mount: URL params win, then localStorage, then defaults.
@@ -116,6 +119,11 @@ export default function Home() {
       if (a && /^\d{4}-\d{2}-\d{2}$/.test(a)) setAnchor(a);
     } catch {
       // corrupted storage/params — keep defaults
+    }
+    try {
+      setLiveSecret(localStorage.getItem(SECRET_STORAGE_KEY));
+    } catch {
+      // storage blocked — no secret
     }
     setHydrated(true);
     /* eslint-enable react-hooks/set-state-in-effect */
@@ -192,12 +200,28 @@ export default function Home() {
         quote: quote ?? (prev.symbol === sym ? prev.quote : null),
         error,
       }));
-    fetch(`/api/live-quote?symbol=${sym}`, { cache: 'no-store' })
+    fetch(`/api/live-quote?symbol=${sym}`, {
+      cache: 'no-store',
+      headers: liveSecret ? { 'x-live-quote-secret': liveSecret } : {},
+    })
       .then((r) => r.json())
       .then((d) => { if (!cancelled) done(d.error ? null : d.quote, d.error ?? null); })
       .catch((e) => { if (!cancelled) done(null, (e as Error).message); });
     return () => { cancelled = true; };
-  }, [hydrated, liveKey]);
+  }, [hydrated, liveKey, liveSecret]);
+
+  const unlockOvernight = () => {
+    const entered = window.prompt('Owner secret for private overnight prices (LIVE_QUOTE_SECRET):');
+    if (!entered) return;
+    localStorage.setItem(SECRET_STORAGE_KEY, entered.trim());
+    setLiveSecret(entered.trim());
+    setLiveNonce((n) => n + 1);
+  };
+  const forgetOvernight = () => {
+    localStorage.removeItem(SECRET_STORAGE_KEY);
+    setLiveSecret(null);
+    setLiveNonce((n) => n + 1);
+  };
   const liveQuote = live.symbol === symbol ? live.quote : null;
   const liveError = live.key === liveKey ? live.error : null;
   const liveLoading = hydrated && live.key !== liveKey;
@@ -381,6 +405,9 @@ export default function Home() {
               loading={liveLoading}
               error={liveError}
               onRefresh={() => setLiveNonce((n) => n + 1)}
+              hasSecret={liveSecret !== null}
+              onUnlock={unlockOvernight}
+              onForget={forgetOvernight}
               lastClose={currentPrice}
               lastBarDate={lastBarDate ?? ''}
             />

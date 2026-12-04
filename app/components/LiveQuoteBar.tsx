@@ -8,6 +8,10 @@ interface Props {
   loading: boolean;
   error: string | null;
   onRefresh: () => void;
+  /** Owner secret for private overnight prices is stored in this browser. */
+  hasSecret: boolean;
+  onUnlock: () => void;
+  onForget: () => void;
   /** Last close in the local daily data, and its date: the base every indicator uses. */
   lastClose: number;
   lastBarDate: string;
@@ -23,7 +27,18 @@ const SESSION_STYLE: Record<Session, string> = {
 
 const localTime = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hourCycle: 'h23' });
 
-export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh, lastClose, lastBarDate }: Props) {
+export default function LiveQuoteBar({
+  symbol,
+  quote,
+  loading,
+  error,
+  onRefresh,
+  hasSecret,
+  onUnlock,
+  onForget,
+  lastClose,
+  lastBarDate,
+}: Props) {
   const change = quote ? (quote.price / lastClose - 1) * 100 : null;
   const now = quote?.nowSession;
   const usingTiingo = quote?.source === 'tiingo';
@@ -60,6 +75,25 @@ export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh,
 
         <div className="ml-auto flex items-center gap-2">
           {quote && <span className="text-[11px] text-slate-500">checked {localTime(quote.fetchedAt)}</span>}
+          {hasSecret && quote?.overnightFeed !== 'denied' ? (
+            <button
+              onClick={onForget}
+              className="text-[11px] px-1.5 py-1 rounded text-slate-500 hover:text-slate-300 transition-colors"
+              title="Private overnight prices are unlocked in this browser. Click to forget the secret."
+            >
+              🔓
+            </button>
+          ) : (
+            (quote?.overnightFeed === 'locked' || quote?.overnightFeed === 'denied') && (
+              <button
+                onClick={onUnlock}
+                className="text-[11px] px-1.5 py-1 rounded text-slate-500 hover:text-slate-300 transition-colors"
+                title="Owner only: unlock private overnight prices with the site secret"
+              >
+                🔒
+              </button>
+            )
+          )}
           <button
             onClick={onRefresh}
             disabled={loading}
@@ -83,10 +117,11 @@ export default function LiveQuoteBar({ symbol, quote, loading, error, onRefresh,
           is the last {SESSION_LABEL[quote.session].toLowerCase()} price.{' '}
           {quote.overnightFeed === 'off' && (
             <>
-              To see overnight prices, add a free Tiingo key as <code>TIINGO_API_KEY</code> in <code>.env.local</code>{' '}
-              and restart the dev server (local use only: Tiingo&apos;s free plan does not allow showing prices on a
-              public site).
+              Overnight prices need a Tiingo key (<code>TIINGO_API_KEY</code>).
             </>
+          )}
+          {quote.overnightFeed === 'denied' && (
+            <span className="text-red-400">The saved owner secret is wrong. Click 🔒 to enter it again.</span>
           )}
           {quote.overnightFeed === 'error' && <span className="text-red-400">The Tiingo overnight request failed.</span>}
           {quote.overnightFeed === 'no-newer' && 'Tiingo has no newer overnight price for this ticker.'}

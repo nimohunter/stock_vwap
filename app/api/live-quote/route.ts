@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { LiveQuote, mergeOvernight, parseTiingo, parseYahooChart, TiingoQuote } from '@/app/lib/liveQuote';
+import { mayUseTiingo, overnightAccess, SECRET_HEADER } from '@/app/lib/liveQuoteAccess';
 import tickers from '@/app/lib/tickers.json';
 
 // Always run on request: this route exists to bypass every cache.
@@ -7,9 +8,11 @@ export const dynamic = 'force-dynamic';
 
 const ALLOWED = new Set<string>(tickers);
 
-// Optional, server-side only. Tiingo's free plan is "internal use only": set this in
-// .env.local for local use, not on the public deployment (that needs a redistribution license).
+// Optional, server-side only. Tiingo's free plan is "internal use only". On the public
+// Vercel site, Tiingo data goes only to requests carrying LIVE_QUOTE_SECRET (see liveQuoteAccess.ts).
 const TIINGO_KEY = process.env.TIINGO_API_KEY;
+const LIVE_QUOTE_SECRET = process.env.LIVE_QUOTE_SECRET;
+const ON_VERCEL = process.env.VERCEL === '1';
 // Free plan: 50 requests/hour. One Tiingo call per symbol per minute at most.
 const TIINGO_TTL_MS = 60_000;
 const tiingoCache = new Map<string, { at: number; quote: TiingoQuote | null }>();
@@ -28,8 +31,9 @@ async function fetchTiingo(symbol: string): Promise<TiingoQuote | null> {
 
 /**
  * On-demand latest price. Yahoo's 1-minute chart covers pre-market, regular and after-hours.
- * During the overnight session (20:00–04:00 ET), and only when TIINGO_API_KEY is set, the
- * price comes from Tiingo's 24x5 feed instead. Nothing is written to disk.
+ * During the overnight session (20:00–04:00 ET), when TIINGO_API_KEY is set and the request
+ * is allowed (owner secret on Vercel), the price comes from Tiingo's 24x5 feed instead.
+ * Nothing is written to disk.
  */
 export async function GET(req: NextRequest) {
   const symbol = req.nextUrl.searchParams.get('symbol')?.toUpperCase();
@@ -51,8 +55,11 @@ export async function GET(req: NextRequest) {
     if (!res.ok) throw new Error(`Yahoo HTTP ${res.status}`);
     let quote: LiveQuote = parseYahooChart(await res.json(), Date.now());
 
-    if (!TIINGO_KEY) {
+    const access = overnightAccess(req.headers.get(SECRET_HEADER), LIVE_QUOTE_SECRET, ON_VERCEL);
+    if (!TIINGO_KEY || access === 'disabled') {
       quote = { ...quote, overnightFeed: 'off' };
+    } else if (!mayUseTiingo(access)) {
+      quote = { ...quote, overnightFeed: access === 'denied' ? 'denied' : 'locked' };
     } else if (quote.nowSession !== 'overnight') {
       quote = { ...quote, overnightFeed: 'idle' };
     } else {
