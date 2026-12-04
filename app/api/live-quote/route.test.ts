@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import { mayUseTiingo, overnightAccess } from '@/app/lib/liveQuoteAccess';
+import { mayUseOwnerFeed, overnightAccess } from '@/app/lib/liveQuoteAccess';
 
 describe('overnightAccess', () => {
   it('is open locally without a secret, and fails closed on Vercel', () => {
@@ -18,7 +18,7 @@ describe('overnightAccess', () => {
   });
 
   it('allows Tiingo only for open and granted', () => {
-    expect(['open', 'disabled', 'locked', 'denied', 'granted'].filter((a) => mayUseTiingo(a as never))).toEqual([
+    expect(['open', 'disabled', 'locked', 'denied', 'granted'].filter((a) => mayUseOwnerFeed(a as never))).toEqual([
       'open',
       'granted',
     ]);

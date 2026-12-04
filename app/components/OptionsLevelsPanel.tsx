@@ -1,11 +1,41 @@
 'use client';
 
 import { OptionsSummary } from '@/app/lib/optionsData';
+import type { OptionsRefreshStatus } from '@/app/lib/optionsRefresh';
+import { formatEt } from '@/app/lib/liveQuote';
 
 interface Props {
   symbol: string;
   options: OptionsSummary;
   currentPrice: number;
+  /** Result of the last Refresh press for this symbol, if any. */
+  refresh?: { status: OptionsRefreshStatus; at: number } | null;
+}
+
+const localTime = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** One short line about the last refresh; null when there is nothing worth saying (e.g. a public visitor). */
+function refreshMessage(r: OptionsRefreshStatus): { text: string; cls: string } | null {
+  switch (r.status) {
+    case 'refreshed':
+      return {
+        text: `Refreshed just now${r.remaining !== null ? ` · ${r.remaining} of 5 FlashAlpha requests left today` : ''}`,
+        cls: 'text-green-400',
+      };
+    case 'throttled':
+      return { text: `Options refresh allowed again at ${localTime(r.nextAt)} (max once per 30 min)`, cls: 'text-slate-400' };
+    case 'daily-cap':
+      return { text: `Daily options refresh limit reached (3 per day) — next after ${localTime(r.nextAt)}`, cls: 'text-amber-300' };
+    case 'quota':
+      return {
+        text: `FlashAlpha daily quota (5) is used up${r.resetAt ? ` — resets at ${localTime(r.resetAt)}` : ''}. Showing the last data.`,
+        cls: 'text-amber-300',
+      };
+    case 'error':
+      return { text: `Options refresh failed: ${r.message}`, cls: 'text-red-400' };
+    default:
+      return null; // locked / denied / off / not-entitled: the daily data simply stays
+  }
 }
 
 const fmtM = (v: number) => {
@@ -22,8 +52,9 @@ function distPct(level: number | null, price: number): string | null {
   return `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`;
 }
 
-export default function OptionsLevelsPanel({ symbol, options: o, currentPrice }: Props) {
+export default function OptionsLevelsPanel({ symbol, options: o, currentPrice, refresh = null }: Props) {
   const positive = o.regime === 'positive_gamma';
+  const msg = refresh ? refreshMessage(refresh.status) : null;
 
   return (
     <div className="bg-slate-800 border border-slate-700 rounded-lg mt-4 px-4 py-3">
@@ -40,8 +71,9 @@ export default function OptionsLevelsPanel({ symbol, options: o, currentPrice }:
             </span>
           )}
         </span>
-        <span className="text-[11px] text-slate-500">
-          FlashAlpha · as of {o.asOf.slice(0, 10)} · refreshed daily
+        <span className="text-[11px] text-slate-500 text-right">
+          FlashAlpha · as of {o.asOf ? formatEt(Date.parse(o.asOf)) : '—'} · refreshed daily
+          {msg && <span className={`block ${msg.cls}`}>{msg.text}</span>}
         </span>
       </div>
 

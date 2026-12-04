@@ -98,7 +98,7 @@ export default function LiveQuoteBar({
             onClick={onRefresh}
             disabled={loading}
             className="text-[11px] px-2.5 py-1 rounded border border-slate-600 bg-slate-900 text-slate-200 hover:bg-slate-700 disabled:opacity-50 transition-colors"
-            title="Fetch the newest price from Yahoo now (pre-market, regular and after-hours)"
+            title="Fetch the newest price now. For tickers with options data, also refresh the options levels (owner only, at most once per 30 min and 3 times per day)."
           >
             {loading ? 'Refreshing…' : '↻ Refresh'}
           </button>

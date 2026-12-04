@@ -26,4 +26,5 @@ export function overnightAccess(sent: string | null, secret: string | undefined,
   return timingSafeEqual(digest(sent), digest(secret)) ? 'granted' : 'denied';
 }
 
-export const mayUseTiingo = (a: OvernightAccess) => a === 'open' || a === 'granted';
+/** Owner-only feeds (Tiingo overnight, FlashAlpha refresh) may be used. */
+export const mayUseOwnerFeed = (a: OvernightAccess) => a === 'open' || a === 'granted';

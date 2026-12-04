@@ -18,6 +18,7 @@ import { DailyBar } from './lib/bars';
 import { VwapBands } from './lib/vwap';
 import { RsResult } from './lib/relativeStrength';
 import { OptionsSummary } from './lib/optionsData';
+import type { OptionsRefreshStatus } from './lib/optionsRefresh';
 import { Fundamentals } from './lib/fundamentalsData';
 import tickers from './lib/tickers.json';
 
@@ -178,7 +179,14 @@ export default function Home() {
   );
   const fundamentals = useKeyedResource(gate(`/api/fundamentals?symbol=${symbol}`), symbol, pickFundamentals, null);
   const { rs, sectorRs } = useKeyedResource(gate(`/api/relative-strength?symbol=${symbol}`), symbol, pickRs, NO_RS);
-  const options = useKeyedResource(gate(`/api/options-levels?symbol=${symbol}`), symbol, pickOptions, null);
+  const baseOptions = useKeyedResource(gate(`/api/options-levels?symbol=${symbol}`), symbol, pickOptions, null);
+  // Result of the last options refresh (Refresh button). Its data replaces the daily file's
+  // only for the same symbol, and only when the server returned options.
+  const [optRefresh, setOptRefresh] = useState<{
+    symbol: string; options: OptionsSummary | null; status: OptionsRefreshStatus; at: number;
+  } | null>(null);
+  const options = optRefresh?.symbol === symbol && optRefresh.options ? optRefresh.options : baseOptions;
+  const optionsRefreshState = optRefresh?.symbol === symbol ? { status: optRefresh.status, at: optRefresh.at } : null;
 
   // Latest trade (pre/regular/post) — fetched on load and on every Refresh press. The request
   // key includes a counter, so pressing Refresh re-runs the effect; while it runs, the previous
@@ -209,6 +217,23 @@ export default function Home() {
       .catch((e) => { if (!cancelled) done(null, (e as Error).message); });
     return () => { cancelled = true; };
   }, [hydrated, liveKey, liveSecret]);
+
+  // One button: always the latest price; the options levels too when this ticker has them.
+  // The server decides whether FlashAlpha may be called (owner secret + quota guard).
+  const refreshAll = () => {
+    setLiveNonce((n) => n + 1);
+    if (!baseOptions) return;
+    const sym = symbol;
+    fetch(`/api/options-levels?symbol=${sym}&refresh=1`, {
+      cache: 'no-store',
+      headers: liveSecret ? { 'x-live-quote-secret': liveSecret } : {},
+    })
+      .then((r) => r.json())
+      .then((d) =>
+        setOptRefresh({ symbol: sym, options: d.options ?? null, status: d.refresh ?? { status: 'error', message: d.error ?? 'no status' }, at: Date.now() }),
+      )
+      .catch((e) => setOptRefresh({ symbol: sym, options: null, status: { status: 'error', message: (e as Error).message }, at: Date.now() }));
+  };
 
   const unlockOvernight = () => {
     const entered = window.prompt('Owner secret for private overnight prices (LIVE_QUOTE_SECRET):');
@@ -404,7 +429,7 @@ export default function Home() {
               quote={liveQuote}
               loading={liveLoading}
               error={liveError}
-              onRefresh={() => setLiveNonce((n) => n + 1)}
+              onRefresh={refreshAll}
               hasSecret={liveSecret !== null}
               onUnlock={unlockOvernight}
               onForget={forgetOvernight}
@@ -442,7 +467,9 @@ export default function Home() {
             />
             <StatsPanel currentPrice={currentPrice} bands={lastBands} />
             <MuuEstimator symbol={symbol} bands={lastBands} />
-            {options && <OptionsLevelsPanel symbol={symbol} options={options} currentPrice={currentPrice} />}
+            {options && (
+              <OptionsLevelsPanel symbol={symbol} options={options} currentPrice={currentPrice} refresh={optionsRefreshState} />
+            )}
             {fundamentals && (
               <FundamentalsPanel symbol={symbol} fundamentals={fundamentals} currentPrice={currentPrice} lastBarDate={lastBarDate} />
             )}

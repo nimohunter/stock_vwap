@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { LiveQuote, mergeOvernight, parseTiingo, parseYahooChart, TiingoQuote } from '@/app/lib/liveQuote';
-import { mayUseTiingo, overnightAccess, SECRET_HEADER } from '@/app/lib/liveQuoteAccess';
+import { mayUseOwnerFeed, overnightAccess, SECRET_HEADER } from '@/app/lib/liveQuoteAccess';
 import tickers from '@/app/lib/tickers.json';
 
 // Always run on request: this route exists to bypass every cache.
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     const access = overnightAccess(req.headers.get(SECRET_HEADER), LIVE_QUOTE_SECRET, ON_VERCEL);
     if (!TIINGO_KEY || access === 'disabled') {
       quote = { ...quote, overnightFeed: 'off' };
-    } else if (!mayUseTiingo(access)) {
+    } else if (!mayUseOwnerFeed(access)) {
       quote = { ...quote, overnightFeed: access === 'denied' ? 'denied' : 'locked' };
     } else if (quote.nowSession !== 'overnight') {
       quote = { ...quote, overnightFeed: 'idle' };

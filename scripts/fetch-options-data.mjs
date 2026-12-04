@@ -2,8 +2,9 @@
 /**
  * Refresh per-stock options data (call/put walls, GEX, IV…) from the FlashAlpha API.
  *
- * QUOTA: the free key allows only 5 queries/day (and only for the tickers below),
- * so this script is aggressively conservative: one endpoint per ticker, skipped
+ * QUOTA: the free key allows only 5 queries/day (and only for the tickers below).
+ * The site's Refresh button may use up to 3 of them per day (owner only), so this
+ * nightly script stays aggressively conservative: one endpoint per ticker, skipped
  * entirely while the cached file is younger than STALE_HOURS. Requires
  * FLASHALPHA_API_KEY (in .env.local locally, repo secret in CI); silently a no-op
  * without it so dev/build never breaks.
@@ -25,7 +26,8 @@ if (fs.existsSync(envFile)) {
 }
 
 // Tickers the API key is entitled to. Deliberately NOT the full tickers.json list.
-const OPTIONS_TICKERS = ['MU'];
+// Shared with app/api/options-levels (on-demand refresh).
+const OPTIONS_TICKERS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'app', 'lib', 'optionsTickers.json'), 'utf-8'));
 const STALE_HOURS = 20;
 
 const API_KEY = process.env.FLASHALPHA_API_KEY ?? '';
