@@ -12,6 +12,8 @@ import SnapshotStrip from './components/SnapshotStrip';
 import MuuEstimator from './components/MuuEstimator';
 import KeyLevelsPanel from './components/KeyLevelsPanel';
 import TradePlanPanel from './components/TradePlanPanel';
+import LiveQuoteBar from './components/LiveQuoteBar';
+import { LiveQuote, quoteLabel } from './lib/liveQuote';
 import { DailyBar } from './lib/bars';
 import { VwapBands } from './lib/vwap';
 import { RsResult } from './lib/relativeStrength';
@@ -169,6 +171,44 @@ export default function Home() {
   const fundamentals = useKeyedResource(gate(`/api/fundamentals?symbol=${symbol}`), symbol, pickFundamentals, null);
   const { rs, sectorRs } = useKeyedResource(gate(`/api/relative-strength?symbol=${symbol}`), symbol, pickRs, NO_RS);
   const options = useKeyedResource(gate(`/api/options-levels?symbol=${symbol}`), symbol, pickOptions, null);
+
+  // Latest trade (pre/regular/post) — fetched on load and on every Refresh press. The request
+  // key includes a counter, so pressing Refresh re-runs the effect; while it runs, the previous
+  // quote for the same symbol stays visible.
+  const [liveNonce, setLiveNonce] = useState(0);
+  const liveKey = `${symbol}|${liveNonce}`;
+  const [live, setLive] = useState<{ key: string; symbol: string; quote: LiveQuote | null; error: string | null }>({
+    key: '', symbol: '', quote: null, error: null,
+  });
+  useEffect(() => {
+    if (!hydrated) return;
+    let cancelled = false;
+    const sym = liveKey.split('|')[0];
+    const done = (quote: LiveQuote | null, error: string | null) =>
+      setLive((prev) => ({
+        key: liveKey,
+        symbol: sym,
+        // On a failed refresh keep showing the last good quote for this symbol.
+        quote: quote ?? (prev.symbol === sym ? prev.quote : null),
+        error,
+      }));
+    fetch(`/api/live-quote?symbol=${sym}`, { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (!cancelled) done(d.error ? null : d.quote, d.error ?? null); })
+      .catch((e) => { if (!cancelled) done(null, (e as Error).message); });
+    return () => { cancelled = true; };
+  }, [hydrated, liveKey]);
+  const liveQuote = live.symbol === symbol ? live.quote : null;
+  const liveError = live.key === liveKey ? live.error : null;
+  const liveLoading = hydrated && live.key !== liveKey;
+  const livePriceLine = useMemo(
+    () => (liveQuote ? { price: liveQuote.price, title: `Latest (${liveQuote.session})` } : null),
+    [liveQuote],
+  );
+  const liveLevel = useMemo(
+    () => (liveQuote ? { price: liveQuote.price, label: quoteLabel(liveQuote) } : null),
+    [liveQuote],
+  );
 
   const pastEarnings = fundamentals?.earnings.past ?? [];
   const earningsDates = pastEarnings.map((e) => e.date);
@@ -335,6 +375,15 @@ export default function Home() {
               </div>
               {rs && <RelativeStrengthBadge symbol={symbol} rs={rs} sectorRs={sectorRs} />}
             </div>
+            <LiveQuoteBar
+              symbol={symbol}
+              quote={liveQuote}
+              loading={liveLoading}
+              error={liveError}
+              onRefresh={() => setLiveNonce((n) => n + 1)}
+              lastClose={currentPrice}
+              lastBarDate={lastBarDate ?? ''}
+            />
             <SnapshotStrip symbol={symbol} bars={bars} />
             <div className="bg-slate-800 rounded-lg p-2">
               <VwapChart
@@ -344,6 +393,7 @@ export default function Home() {
                 earnings={pastEarnings}
                 rsEvents={rs?.events ?? []}
                 optionsLevels={options}
+                livePrice={livePriceLine}
                 onAnchorSelect={handleAnchorSelect}
                 showVwap={showVwap}
                 showSma20={ma.sma20}
@@ -353,7 +403,7 @@ export default function Home() {
                 showMacd={ma.macd}
               />
             </div>
-            <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} />
+            <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} live={liveLevel} />
             <TradePlanPanel
               key={symbol}
               symbol={symbol}
@@ -361,6 +411,7 @@ export default function Home() {
               options={options}
               anchored={anchoredLevel}
               earningsDate={fundamentals?.earnings.upcoming?.date ?? null}
+              livePrice={liveQuote?.price ?? null}
             />
             <StatsPanel currentPrice={currentPrice} bands={lastBands} />
             <MuuEstimator symbol={symbol} bands={lastBands} />

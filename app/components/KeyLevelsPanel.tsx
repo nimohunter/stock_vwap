@@ -9,7 +9,11 @@ interface Props {
   bars: DailyBar[];
   options: OptionsLevelsInput | null;
   anchored: { vwap: number; from: string } | null;
+  /** Latest trade from any session, shown as its own row; distances stay measured from the last close. */
+  live?: { price: number; label: string } | null;
 }
+
+type Row = { kind: 'zone'; price: number; z: LevelZone } | { kind: 'close'; price: number } | { kind: 'live'; price: number };
 
 const GROUP_STYLE: Record<LevelGroup, string> = {
   ma: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30',
@@ -54,12 +58,18 @@ function ZoneRow({ z }: { z: LevelZone }) {
   );
 }
 
-export default function KeyLevelsPanel({ symbol, bars, options, anchored }: Props) {
+export default function KeyLevelsPanel({ symbol, bars, options, anchored, live = null }: Props) {
   const r = useMemo(() => computeKeyLevels(bars, options, anchored), [bars, options, anchored]);
   if (!r) return null;
 
-  // Ladder order, top to bottom: farthest resistance → nearest, price, nearest support → farthest.
-  const above = [...r.resistance].reverse();
+  // One ladder, highest price at the top. On equal prices the zone comes first (stable sort).
+  const zones = [...r.resistance, ...r.atPrice, ...r.support];
+  const rows: Row[] = [
+    ...zones.map((z) => ({ kind: 'zone' as const, price: z.price, z })),
+    { kind: 'close' as const, price: r.price },
+    ...(live ? [{ kind: 'live' as const, price: live.price }] : []),
+  ].sort((a, b) => b.price - a.price);
+  const liveZone = live ? zones.find((z) => z.levels.length > 1 && z.low <= live.price && live.price <= z.high) : undefined;
 
   return (
     <div className="bg-slate-800 border border-slate-700 rounded-lg mt-4 px-4 py-3">
@@ -82,26 +92,33 @@ export default function KeyLevelsPanel({ symbol, bars, options, anchored }: Prop
             </tr>
           </thead>
           <tbody>
-            {above.map((z) => (
-              <ZoneRow key={`r${z.low}`} z={z} />
-            ))}
-            {r.atPrice
-              .filter((z) => z.price >= r.price)
-              .map((z) => (
-                <ZoneRow key={`a${z.low}`} z={z} />
-              ))}
-            <tr className="border-t border-amber-500/50 bg-amber-500/5">
-              <td className="py-1.5 pr-3 font-bold tabular-nums text-white">{fmt(r.price)}</td>
-              <td colSpan={3} className="py-1.5 text-[11px] text-amber-300">◀ last close</td>
-            </tr>
-            {r.atPrice
-              .filter((z) => z.price < r.price)
-              .map((z) => (
-                <ZoneRow key={`a${z.low}`} z={z} />
-              ))}
-            {r.support.map((z) => (
-              <ZoneRow key={`s${z.low}`} z={z} />
-            ))}
+            {rows.map((row) =>
+              row.kind === 'zone' ? (
+                <ZoneRow key={`z${row.z.low}`} z={row.z} />
+              ) : row.kind === 'close' ? (
+                <tr key="close" className="border-t border-amber-500/50 bg-amber-500/5">
+                  <td className="py-1.5 pr-3 font-bold tabular-nums text-white">{fmt(r.price)}</td>
+                  <td colSpan={3} className="py-1.5 text-[11px] text-amber-300">◀ last close ({r.date})</td>
+                </tr>
+              ) : (
+                <tr key="live" className="border-t border-yellow-400/50 bg-yellow-400/5">
+                  <td className="py-1.5 pr-3 font-bold tabular-nums text-yellow-300">{fmt(row.price)}</td>
+                  <td className="py-1.5 pr-3 tabular-nums text-slate-300">{signed((row.price / r.price - 1) * 100, 1)}%</td>
+                  <td className="py-1.5 pr-3 tabular-nums text-slate-400">
+                    {r.atr !== null ? `${signed((row.price - r.price) / r.atr, 2)} ATR` : '—'}
+                  </td>
+                  <td className="py-1.5 text-[11px] text-yellow-300">
+                    ◀ latest trade ({live!.label})
+                    {liveZone && (
+                      <span className="text-slate-400">
+                        {' '}
+                        · inside the {fmt(liveZone.low)} – {fmt(liveZone.high)} zone
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              ),
+            )}
           </tbody>
         </table>
       </div>

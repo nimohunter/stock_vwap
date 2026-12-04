@@ -30,6 +30,8 @@ interface Props {
   earnings?: { date: string; surprisePct: number | null }[];
   rsEvents?: RsEvent[];
   optionsLevels?: { callWall: number | null; putWall: number | null; gammaFlip: number | null } | null;
+  /** Latest trade from any session (pre/regular/post), drawn as a dashed price line. */
+  livePrice?: { price: number; title: string } | null;
   onAnchorSelect?: (date: string) => void;
   showVwap?: boolean;
   showSma20?: boolean;
@@ -63,6 +65,7 @@ export default function VwapChart({
   earnings = [],
   rsEvents = [],
   optionsLevels = null,
+  livePrice = null,
   onAnchorSelect,
   showVwap = true,
   showSma20 = false,
@@ -95,6 +98,7 @@ export default function VwapChart({
   const markersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const rsZonesRef = useRef<RsEpisodePrimitive | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
+  const liveLineRef = useRef<IPriceLine | null>(null);
   const onAnchorSelectRef = useRef(onAnchorSelect);
   useEffect(() => {
     onAnchorSelectRef.current = onAnchorSelect;
@@ -363,6 +367,22 @@ export default function VwapChart({
       );
     }
   }, [optionsLevels]);
+
+  useEffect(() => {
+    const candle = candleRef.current;
+    if (!candle) return;
+    if (liveLineRef.current) candle.removePriceLine(liveLineRef.current);
+    liveLineRef.current = livePrice
+      ? candle.createPriceLine({
+          price: livePrice.price,
+          color: '#facc15',
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: livePrice.title,
+        })
+      : null;
+  }, [livePrice]);
 
   return <div ref={containerRef} className="w-full rounded-lg overflow-hidden" />;
 }

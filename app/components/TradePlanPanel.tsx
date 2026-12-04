@@ -12,6 +12,8 @@ interface Props {
   options: OptionsLevelsInput | null;
   anchored: { vwap: number; from: string } | null;
   earningsDate: string | null;
+  /** Latest trade from any session; offered as a one-click entry price. */
+  livePrice?: number | null;
 }
 
 const CHECK_STYLE: Record<CheckLevel, { icon: string; cls: string }> = {
@@ -50,7 +52,7 @@ function Stat({ label, value, sub, tone = 'text-white' }: { label: string; value
 }
 
 /** Render with key={symbol}: the example inputs are derived once from the bars on mount. */
-export default function TradePlanPanel({ symbol, bars, options, anchored, earningsDate }: Props) {
+export default function TradePlanPanel({ symbol, bars, options, anchored, earningsDate, livePrice = null }: Props) {
   const levels = useMemo(
     () => computeKeyLevels(bars, options, anchored, { perSide: Number.POSITIVE_INFINITY }),
     [bars, options, anchored],
@@ -118,6 +120,23 @@ export default function TradePlanPanel({ symbol, bars, options, anchored, earnin
         <Field label="Target" value={inputs.target} onChange={set('target')} hint="Above the entry = long, below = short" />
         <Field label="Risk $" value={inputs.risk} onChange={set('risk')} hint="Dollars you accept to lose if the stop is hit" />
         <Field label="Hold (days)" value={inputs.hold} onChange={set('hold')} hint="Planned holding time in calendar days, for the earnings check" />
+        <div className="flex items-end gap-2">
+          {livePrice !== null && (
+            <button
+              onClick={() => set('entry')(f2(livePrice))}
+              className="text-[11px] px-2.5 py-1.5 rounded border border-yellow-400/40 bg-slate-900 text-yellow-300 hover:bg-slate-700 transition-colors"
+              title="Set the entry to the latest trade from the live quote (may be a pre-market or after-hours price)"
+            >
+              Entry = latest trade {f2(livePrice)}
+            </button>
+          )}
+          <button
+            onClick={() => set('entry')(f2(bars[bars.length - 1].close))}
+            className="text-[11px] px-2.5 py-1.5 rounded border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-700 transition-colors"
+          >
+            Entry = last close
+          </button>
+        </div>
       </div>
 
       {error && <p className="text-sm text-red-400">{error}</p>}
