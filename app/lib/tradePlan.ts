@@ -74,6 +74,25 @@ const f2 = (v: number) => v.toFixed(2);
 const zoneText = (z: LevelZone) =>
   `${z.levels.length > 1 ? `${f2(z.low)}–${f2(z.high)}` : f2(z.price)} (${z.levels.map((l) => l.label).join(', ')})`;
 
+export type TradeSide = 'long' | 'short';
+
+/** Example stop and target distances, in ATR, used by the Long / Short switch. */
+export const EXAMPLE_STOP_ATR = 1.5;
+export const EXAMPLE_TARGET_ATR = 3;
+
+/**
+ * Example stop and target for one side (a 2R plan): long = stop below, target above;
+ * short = stop above, target below. A short target never goes to 0 or below.
+ */
+export function exampleStopTarget(entry: number, atr: number, side: TradeSide): { stop: number; target: number } {
+  const sign = side === 'long' ? 1 : -1;
+  const target = entry + sign * EXAMPLE_TARGET_ATR * atr;
+  return {
+    stop: entry - sign * EXAMPLE_STOP_ATR * atr,
+    target: target > 0 ? target : entry / 2,
+  };
+}
+
 /** Returns an error message for impossible inputs, or null when the inputs are usable. */
 export function validateTrade(t: TradeInputs): string | null {
   for (const [name, v] of [['Entry', t.entry], ['Stop', t.stop], ['Target', t.target]] as const) {

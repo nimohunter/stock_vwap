@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { DailyBar } from './bars';
 import { LevelZone } from './keyLevels';
 import { extensionFromEma20, highVolumeAnchor, trendRegime, upDownVolumeRatio, volumeProfile } from './marketStructure';
-import { evaluateTrade, TradeContext, validateTrade } from './tradePlan';
+import { evaluateTrade, exampleStopTarget, TradeContext, validateTrade } from './tradePlan';
 
 function bar(i: number, o: number, h: number, l: number, c: number, v: number): DailyBar {
   const date = new Date(Date.UTC(2024, 0, 1) + i * 86400000).toISOString().slice(0, 10);
@@ -157,5 +157,23 @@ describe('evaluateTrade', () => {
 
   it('returns null for invalid inputs', () => {
     expect(evaluateTrade({ entry: 100, stop: 110, target: 120 }, ctx())).toBeNull();
+  });
+});
+
+describe('exampleStopTarget', () => {
+  it('puts a long stop below and target above, 1.5 / 3 ATR away', () => {
+    expect(exampleStopTarget(100, 10, 'long')).toEqual({ stop: 85, target: 130 });
+  });
+
+  it('mirrors the levels for a short', () => {
+    const p = exampleStopTarget(100, 10, 'short');
+    expect(p).toEqual({ stop: 115, target: 70 });
+    expect(validateTrade({ entry: 100, ...p })).toBeNull();
+  });
+
+  it('keeps a short target above 0 when the ATR is very large', () => {
+    const p = exampleStopTarget(10, 5, 'short');
+    expect(p.target).toBe(5);
+    expect(validateTrade({ entry: 10, ...p })).toBeNull();
   });
 });

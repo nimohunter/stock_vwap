@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { DailyBar } from '@/app/lib/bars';
 import { computeKeyLevels, OptionsLevelsInput } from '@/app/lib/keyLevels';
 import { trendRegime } from '@/app/lib/marketStructure';
-import { CheckLevel, evaluateTrade, validateTrade } from '@/app/lib/tradePlan';
+import { CheckLevel, evaluateTrade, exampleStopTarget, TradeSide, validateTrade } from '@/app/lib/tradePlan';
 
 interface Props {
   symbol: string;
@@ -59,19 +59,29 @@ export default function TradePlanPanel({ symbol, bars, options, anchored, earnin
   );
   const trend = useMemo(() => trendRegime(bars), [bars]);
 
-  // Example starting values: entry at the last close, stop 1.5 ATR away, target 3 ATR away (2R).
+  const lastClose = bars[bars.length - 1]?.close ?? 0;
+  const atr = levels?.atr ?? lastClose * 0.02;
+
+  // Example starting values: a long plan at the last close, stop 1.5 ATR away, target 3 ATR away (2R).
   const [inputs, setInputs] = useState(() => {
-    const close = bars[bars.length - 1]?.close ?? 0;
-    const atr = levels?.atr ?? close * 0.02;
-    return {
-      entry: f2(close),
-      stop: f2(close - 1.5 * atr),
-      target: f2(close + 3 * atr),
-      risk: '500',
-      hold: '10',
-    };
+    const { stop, target } = exampleStopTarget(lastClose, atr, 'long');
+    return { entry: f2(lastClose), stop: f2(stop), target: f2(target), risk: '500', hold: '10' };
   });
+  // The side last chosen with the switch. The numbers decide the real direction (target above
+  // the entry = long); this value is shown only while the numbers are not a valid plan.
+  const [side, setSide] = useState<TradeSide>('long');
   const set = (k: keyof typeof inputs) => (v: string) => setInputs((s) => ({ ...s, [k]: v }));
+
+  /** Long / Short switch: keep the entry, put an example stop and target on the chosen side. */
+  const chooseSide = (next: TradeSide) => {
+    setSide(next);
+    setInputs((s) => {
+      const typed = parseFloat(s.entry);
+      const entry = Number.isFinite(typed) && typed > 0 ? typed : lastClose;
+      const { stop, target } = exampleStopTarget(entry, atr, next);
+      return { ...s, entry: f2(entry), stop: f2(stop), target: f2(target) };
+    });
+  };
 
   if (!levels) return null;
 
@@ -99,18 +109,32 @@ export default function TradePlanPanel({ symbol, bars, options, anchored, earnin
       <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
         <span className="text-sm font-semibold text-slate-200">
           {symbol} Trade Plan Check
-          {plan && (
-            <span
-              className={`ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded ${
-                plan.direction === 'long' ? 'bg-green-500/15 text-green-300' : 'bg-red-500/15 text-red-300'
-              }`}
-            >
-              {plan.direction.toUpperCase()}
-            </span>
-          )}
+          <span className="ml-2 inline-flex rounded border border-slate-600 overflow-hidden align-middle" role="group" aria-label="Trade direction">
+            {(['long', 'short'] as const).map((s) => {
+              const active = (plan?.direction ?? side) === s;
+              const on = s === 'long' ? 'bg-green-500/20 text-green-300' : 'bg-red-500/20 text-red-300';
+              return (
+                <button
+                  key={s}
+                  onClick={() => chooseSide(s)}
+                  aria-pressed={active}
+                  title={
+                    s === 'long'
+                      ? 'Long: stop 1.5 ATR below the entry, target 3 ATR above'
+                      : 'Short: stop 1.5 ATR above the entry, target 3 ATR below'
+                  }
+                  className={`text-[11px] font-medium px-2.5 py-0.5 transition-colors ${
+                    active ? on : 'bg-slate-900 text-slate-400 hover:bg-slate-700'
+                  }`}
+                >
+                  {s.toUpperCase()}
+                </button>
+              );
+            })}
+          </span>
         </span>
         <span className="text-[11px] text-slate-500">
-          Starts with example values (stop 1.5 ATR, target 3 ATR) — replace them with your own plan
+          Long / Short fills example values (stop 1.5 ATR, target 3 ATR) — replace them with your own plan
         </span>
       </div>
 
