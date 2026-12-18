@@ -29,7 +29,7 @@ const TICKERS: string[] = tickers;
 type Period = '3m' | '6m' | '1y';
 const PERIODS: Period[] = ['3m', '6m', '1y'];
 
-const MA_KEYS = ['sma20', 'sma50', 'sma200', 'cloud', 'macd'] as const;
+const MA_KEYS = ['ema20', 'ema50', 'sma200', 'cloud'] as const;
 type MaKey = (typeof MA_KEYS)[number];
 
 const STORAGE_KEY = 'vwap-view';
@@ -88,7 +88,7 @@ export default function Home() {
   const [period, setPeriod] = useState<Period>('1y');
   const [showVwap, setShowVwap] = useState(true);
   const [ma, setMa] = useState<Record<MaKey, boolean>>({
-    sma20: false, sma50: false, sma200: false, cloud: false, macd: false,
+    ema20: false, ema50: false, sma200: false, cloud: false,
   });
   const [anchor, setAnchor] = useState<string | null>(null);
   const [liveSecret, setLiveSecret] = useState<string | null>(null);
@@ -289,11 +289,10 @@ export default function Home() {
     : null;
 
   const MA_BUTTONS: { key: MaKey; label: string; activeClass: string }[] = [
-    { key: 'sma20', label: 'SMA 20', activeClass: 'bg-purple-500' },
-    { key: 'sma50', label: 'SMA 50', activeClass: 'bg-cyan-500' },
+    { key: 'ema20', label: 'EMA 20', activeClass: 'bg-purple-500' },
+    { key: 'ema50', label: 'EMA 50', activeClass: 'bg-cyan-500' },
     { key: 'sma200', label: 'SMA 200', activeClass: 'bg-rose-500' },
     { key: 'cloud', label: 'EMA Cloud 34/50', activeClass: 'bg-teal-500' },
-    { key: 'macd', label: 'MACD 12/26/9', activeClass: 'bg-blue-500' },
   ];
 
   return (
@@ -448,11 +447,10 @@ export default function Home() {
                 livePrice={livePriceLine}
                 onAnchorSelect={handleAnchorSelect}
                 showVwap={showVwap}
-                showSma20={ma.sma20}
-                showSma50={ma.sma50}
+                showEma20={ma.ema20}
+                showEma50={ma.ema50}
                 showSma200={ma.sma200}
                 showEmaCloud={ma.cloud}
-                showMacd={ma.macd}
               />
             </div>
             <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} live={liveLevel} />
@@ -517,11 +515,11 @@ export default function Home() {
                 )}
               </>
             )}
-            {ma.sma20 && (
-              <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-purple-500 inline-block" /> SMA 20</span>
+            {ma.ema20 && (
+              <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-purple-500 inline-block" /> EMA 20</span>
             )}
-            {ma.sma50 && (
-              <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-cyan-400 inline-block" /> SMA 50</span>
+            {ma.ema50 && (
+              <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-cyan-400 inline-block" /> EMA 50</span>
             )}
             {ma.sma200 && (
               <span className="flex items-center gap-1.5"><span className="w-4 h-0.5 bg-rose-500 inline-block" /> SMA 200</span>
@@ -530,13 +528,6 @@ export default function Home() {
               <span className="flex items-center gap-1.5">
                 <span className="w-4 h-2.5 bg-teal-400/30 border-y border-y-teal-400 inline-block" /> EMA Cloud 34/50
                 <span className="text-slate-500">(green = bullish, red = bearish)</span>
-              </span>
-            )}
-            {ma.macd && (
-              <span className="flex items-center gap-1.5">
-                <span className="w-4 h-0.5 bg-blue-500 inline-block" /> MACD
-                <span className="w-4 h-0.5 bg-amber-500 inline-block" /> signal (12/26/9)
-                <span className="text-slate-500">(histogram: green = above, red = below)</span>
               </span>
             )}
           </div>

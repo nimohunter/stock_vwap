@@ -18,7 +18,6 @@ import {
 } from 'lightweight-charts';
 import { DailyBar } from '@/app/lib/bars';
 import { VwapBands, computeEMA, computeSMA } from '@/app/lib/vwap';
-import { macdSeries } from '@/app/lib/indicators';
 import { RsEvent, eventsToEpisodes } from '@/app/lib/relativeStrength';
 import { EmaCloudPrimitive, CloudPoint } from './emaCloudPrimitive';
 import { RsEpisodePrimitive } from './rsEpisodePrimitive';
@@ -34,11 +33,10 @@ interface Props {
   livePrice?: { price: number; title: string } | null;
   onAnchorSelect?: (date: string) => void;
   showVwap?: boolean;
-  showSma20?: boolean;
-  showSma50?: boolean;
+  showEma20?: boolean;
+  showEma50?: boolean;
   showSma200?: boolean;
   showEmaCloud?: boolean;
-  showMacd?: boolean;
 }
 
 type CandleSeries = ISeriesApi<'Candlestick'>;
@@ -68,11 +66,10 @@ export default function VwapChart({
   livePrice = null,
   onAnchorSelect,
   showVwap = true,
-  showSma20 = false,
-  showSma50 = false,
+  showEma20 = false,
+  showEma50 = false,
   showSma200 = false,
   showEmaCloud = false,
-  showMacd = false,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -83,15 +80,12 @@ export default function VwapChart({
   const b0Ref  = useRef<LineSer | null>(null);
   const b1lRef = useRef<LineSer | null>(null);
   const b2lRef = useRef<LineSer | null>(null);
-  const sma20Ref  = useRef<LineSer | null>(null);
-  const sma50Ref  = useRef<LineSer | null>(null);
+  const ema20LineRef = useRef<LineSer | null>(null);
+  const ema50LineRef = useRef<LineSer | null>(null);
   const sma200Ref = useRef<LineSer | null>(null);
   const ema34Ref  = useRef<LineSer | null>(null);
   const ema50Ref  = useRef<LineSer | null>(null);
   const cloudRef  = useRef<EmaCloudPrimitive | null>(null);
-  const macdLineRef   = useRef<LineSer | null>(null);
-  const macdSignalRef = useRef<LineSer | null>(null);
-  const macdHistRef   = useRef<HistSeries | null>(null);
   const avwapRef   = useRef<LineSer | null>(null);
   const avwap1uRef = useRef<LineSer | null>(null);
   const avwap1lRef = useRef<LineSer | null>(null);
@@ -147,9 +141,9 @@ export default function VwapChart({
     b0Ref.current  = chart.addSeries(LineSeries, { color: '#3b82f6', lineWidth: 2, lastValueVisible: true, priceLineVisible: false });
     b1lRef.current = chart.addSeries(LineSeries, { color: '#22c55e', lineWidth: 1, ...BAND_OPTS });
     b2lRef.current = chart.addSeries(LineSeries, { color: '#ec4899', lineWidth: 1, ...BAND_OPTS });
-    // Simple moving averages (20/50/200) — the primary trend-stack overlays.
-    sma20Ref.current  = chart.addSeries(LineSeries, { color: '#a855f7', lineWidth: 2, visible: false, ...BAND_OPTS });
-    sma50Ref.current  = chart.addSeries(LineSeries, { color: '#22d3ee', lineWidth: 2, visible: false, ...BAND_OPTS });
+    // Trend-stack overlays: EMA 20 and EMA 50 (react faster than SMAs), and SMA 200.
+    ema20LineRef.current = chart.addSeries(LineSeries, { color: '#a855f7', lineWidth: 2, visible: false, ...BAND_OPTS });
+    ema50LineRef.current = chart.addSeries(LineSeries, { color: '#22d3ee', lineWidth: 2, visible: false, ...BAND_OPTS });
     sma200Ref.current = chart.addSeries(LineSeries, { color: '#f43f5e', lineWidth: 2, visible: false, ...BAND_OPTS });
 
     // Ripster EMA Cloud (34/50): two thin boundary lines + a trend-colored fill primitive.
@@ -157,30 +151,6 @@ export default function VwapChart({
     ema50Ref.current = chart.addSeries(LineSeries, { color: '#818cf8', lineWidth: 1, visible: false, ...BAND_OPTS });
     cloudRef.current = new EmaCloudPrimitive();
     candleRef.current.attachPrimitive(cloudRef.current);
-
-    // MACD (12/26/9) in its own pane below price: histogram + MACD line + signal line.
-    macdHistRef.current = chart.addSeries(
-      HistogramSeries,
-      { priceFormat: { type: 'price', precision: 2, minMove: 0.01 }, base: 0, visible: false, ...BAND_OPTS },
-      1,
-    );
-    macdLineRef.current = chart.addSeries(
-      LineSeries,
-      { color: '#3b82f6', lineWidth: 2, visible: false, ...BAND_OPTS },
-      1,
-    );
-    macdSignalRef.current = chart.addSeries(
-      LineSeries,
-      { color: '#f59e0b', lineWidth: 2, visible: false, ...BAND_OPTS },
-      1,
-    );
-    macdLineRef.current.createPriceLine({ price: 0, color: '#475569', lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false });
-    // Give the price pane most of the height; the MACD pane starts collapsed until toggled on.
-    const panes = chart.panes();
-    if (panes.length > 1) {
-      panes[0].setStretchFactor(3);
-      panes[1].setStretchFactor(0.0001);
-    }
 
     // Anchored VWAP: solid amber line with dashed ±1σ.
     avwapRef.current   = chart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 2, lastValueVisible: true, priceLineVisible: false });
@@ -219,36 +189,18 @@ export default function VwapChart({
         color: b.close >= b.open ? '#22c55e60' : '#ef444460',
       }))
     );
-    sma20Ref.current?.setData(
-      computeSMA(bars, 20).map((p) => ({ time: toTime(p.date), value: p.value }))
-    );
-    sma50Ref.current?.setData(
-      computeSMA(bars, 50).map((p) => ({ time: toTime(p.date), value: p.value }))
+    ema20LineRef.current?.setData(
+      computeEMA(bars, 20).map((p) => ({ time: toTime(p.date), value: p.value }))
     );
     sma200Ref.current?.setData(
       computeSMA(bars, 200).map((p) => ({ time: toTime(p.date), value: p.value }))
-    );
-
-    // MACD (12/26/9): index-aligned to bars; drop the nulled warm-up region.
-    const { macd, signal, histogram } = macdSeries(bars.map((b) => b.close));
-    macdLineRef.current?.setData(
-      bars.flatMap((b, i) => (macd[i] === null ? [] : [{ time: toTime(b.date), value: macd[i] as number }]))
-    );
-    macdSignalRef.current?.setData(
-      bars.flatMap((b, i) => (signal[i] === null ? [] : [{ time: toTime(b.date), value: signal[i] as number }]))
-    );
-    macdHistRef.current?.setData(
-      bars.flatMap((b, i) =>
-        histogram[i] === null
-          ? []
-          : [{ time: toTime(b.date), value: histogram[i] as number, color: (histogram[i] as number) >= 0 ? '#22c55e80' : '#ef444480' }]
-      )
     );
 
     const ema34 = computeEMA(bars, 34);
     const ema50 = computeEMA(bars, 50);
     ema34Ref.current?.setData(ema34.map((p) => ({ time: toTime(p.date), value: p.value })));
     ema50Ref.current?.setData(ema50.map((p) => ({ time: toTime(p.date), value: p.value })));
+    ema50LineRef.current?.setData(ema50.map((p) => ({ time: toTime(p.date), value: p.value })));
     // Merge into cloud points on dates where both EMAs exist.
     const fastByDate = new Map(ema34.map((p) => [p.date, p.value]));
     const cloud: CloudPoint[] = [];
@@ -268,12 +220,12 @@ export default function VwapChart({
   }, [showVwap]);
 
   useEffect(() => {
-    sma20Ref.current?.applyOptions({ visible: showSma20 });
-  }, [showSma20]);
+    ema20LineRef.current?.applyOptions({ visible: showEma20 });
+  }, [showEma20]);
 
   useEffect(() => {
-    sma50Ref.current?.applyOptions({ visible: showSma50 });
-  }, [showSma50]);
+    ema50LineRef.current?.applyOptions({ visible: showEma50 });
+  }, [showEma50]);
 
   useEffect(() => {
     sma200Ref.current?.applyOptions({ visible: showSma200 });
@@ -284,18 +236,6 @@ export default function VwapChart({
     ema50Ref.current?.applyOptions({ visible: showEmaCloud });
     cloudRef.current?.setVisible(showEmaCloud);
   }, [showEmaCloud]);
-
-  useEffect(() => {
-    macdHistRef.current?.applyOptions({ visible: showMacd });
-    macdLineRef.current?.applyOptions({ visible: showMacd });
-    macdSignalRef.current?.applyOptions({ visible: showMacd });
-    // Collapse the MACD pane's height when it's off so it doesn't steal price-chart space.
-    const panes = chartRef.current?.panes();
-    if (panes && panes.length > 1) {
-      panes[0].setStretchFactor(showMacd ? 3 : 1);
-      panes[1].setStretchFactor(showMacd ? 1 : 0.0001);
-    }
-  }, [showMacd]);
 
   useEffect(() => {
     if (!b0Ref.current || vwapBands.length === 0) return;
