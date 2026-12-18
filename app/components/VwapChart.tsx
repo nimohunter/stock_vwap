@@ -28,6 +28,8 @@ interface Props {
   anchoredBands?: VwapBands[];
   earnings?: { date: string; surprisePct: number | null }[];
   rsEvents?: RsEvent[];
+  /** Past STP Setup A signal days (day T), drawn as blue "STP" markers. */
+  stpSignals?: string[];
   optionsLevels?: { callWall: number | null; putWall: number | null; gammaFlip: number | null } | null;
   /** Latest trade from any session (pre/regular/post), drawn as a dashed price line. */
   livePrice?: { price: number; title: string } | null;
@@ -62,6 +64,7 @@ export default function VwapChart({
   anchoredBands = [],
   earnings = [],
   rsEvents = [],
+  stpSignals = [],
   optionsLevels = null,
   livePrice = null,
   onAnchorSelect,
@@ -269,6 +272,9 @@ export default function VwapChart({
       ...rsEvents
         .filter((e) => (e.type === 'obExtreme' || e.type === 'osExtreme') && dates.has(e.date))
         .map((e) => ({ time: toTime(e.date), ...RS_EXTREME_MARKER[e.type as keyof typeof RS_EXTREME_MARKER] })),
+      ...stpSignals
+        .filter((d) => dates.has(d))
+        .map((d) => ({ time: toTime(d), position: 'belowBar' as const, color: '#60a5fa', shape: 'arrowUp' as const, text: 'STP' })),
     ].sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : 0));
     markersRef.current?.setMarkers(markers);
 
@@ -280,7 +286,7 @@ export default function VwapChart({
             .map((s) => ({ from: toTime(s.from), to: toTime(s.to), kind: s.kind }))
         : []
     );
-  }, [earnings, rsEvents, bars]);
+  }, [earnings, rsEvents, stpSignals, bars]);
 
   useEffect(() => {
     const candle = candleRef.current;

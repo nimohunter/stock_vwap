@@ -135,7 +135,11 @@ function depthAt(bars: DailyBar[], atr: (number | null)[], i: number): { depth: 
 
 const downClose = (bars: DailyBar[], i: number) => bars[i].close < bars[i - 1].close;
 
-export function evaluateStp(bars: DailyBar[], qqq: DailyBar[], earningsDate: string | null): StpResult | null {
+/**
+ * @param earningsDates every known earnings date (past and upcoming), YYYY-MM-DD. The check
+ *   uses the first one on or after T, so the same list also works for past signals.
+ */
+export function evaluateStp(bars: DailyBar[], qqq: DailyBar[], earningsDates: string[]): StpResult | null {
   const i = bars.length - 1;
   if (i < STP.emaSlow + STP.refHighFrom) return null;
   const T = bars[i];
@@ -245,6 +249,7 @@ export function evaluateStp(bars: DailyBar[], qqq: DailyBar[], earningsDate: str
   // ---- 4.4 Earnings inside the longest hold ----
   // Window starts on T itself: a report after the close on T gaps the entry day.
   const windowEnd = addWeekdays(T.date, STP.earningsWindowDays);
+  const earningsDate = [...earningsDates].sort().find((e) => e >= T.date) ?? null;
   if (!earningsDate) {
     checks.push({ id: 'earnings', group: 'Events', label: 'No earnings in the next 5 trading days', pass: null, detail: 'Next earnings date unknown. Check it yourself.' });
   } else {
@@ -256,7 +261,7 @@ export function evaluateStp(bars: DailyBar[], qqq: DailyBar[], earningsDate: str
       pass: !inside,
       detail: inside
         ? `Earnings on ${earningsDate} fall between ${T.date} and ${windowEnd}.`
-        : `Next earnings ${earningsDate}${earningsDate < T.date ? ' (already past; the data may not have the new date yet)' : ''}.`,
+        : `Next earnings ${earningsDate}.`,
     });
   }
 
@@ -302,32 +307,216 @@ export function evaluateStp(bars: DailyBar[], qqq: DailyBar[], earningsDate: str
   return { date: T.date, status: signal ? 'signal' : waiting ? 'waiting' : 'none', checks, plan, waiting };
 }
 
-export interface StpSize {
+/** Break-even win rate for a 0.8R win and a 1R loss, before costs: 1 ÷ 1.8 = 55.6%. */
+export const STP_BREAKEVEN_WIN_RATE = 1 / (1 + STP.targetR);
+/** Example cost per trade from section 7 of the STP file (commission, spread, slippage), in R. */
+export const STP_COST_R = 0.05;
+/** Break-even win rate with that cost: (1 + 0.05) ÷ 1.8 = 58.3%. */
+export const STP_BREAKEVEN_WITH_COST = (1 + STP_COST_R) / (1 + STP.targetR);
+/** Section 6: at most 2 positions, at most 0.5% of equity in planned risk across them. */
+export const STP_MAX_POSITIONS = 2;
+export const STP_MAX_TOTAL_RISK_PCT = 0.005;
+
+/** Expected value per trade in R: win rate × 0.8 − loss rate × 1 − cost. */
+export const stpExpectancy = (winRate: number, costR = STP_COST_R) =>
+  winRate * STP.targetR - (1 - winRate) - costR;
+
+// ---------------------------------------------------------------------------
+// Order check for day T+1 (sections 5.3, 5.4 and 6)
+// ---------------------------------------------------------------------------
+
+export interface StpOrderInput {
+  plan: StpPlan;
+  /** The real (or expected) fill price on T+1. */
+  entry: number;
+  equity: number;
+  /** Cash you can use. Null = the same as equity. */
+  cash: number | null;
+  /** Other STP positions open now. */
+  openPositions: number;
+  /** Planned risk of those positions, in dollars. */
+  openRiskUsd: number;
+}
+
+export interface StpOrderCheck {
+  level: 'ok' | 'warn' | 'bad';
+  text: string;
+}
+
+export interface StpOrder {
+  /** False when any rule says: do not place the order. */
+  allowed: boolean;
+  entry: number;
+  stop: number;
+  riskPerShare: number;
+  /** Recomputed from the real entry: entry + 0.8 × (entry − stop). */
+  target: number;
   shares: number;
-  riskBudget: number;
   positionValue: number;
   plannedLoss: number;
   plannedGain: number;
-  /** Which limit set the share count. */
-  limitedBy: 'risk' | 'position';
+  /** The dollars of risk this trade may use: the smaller of 0.25% and what is left of 0.5%. */
+  riskBudget: number;
+  limitedBy: 'risk' | 'position' | 'cash' | null;
+  checks: StpOrderCheck[];
 }
 
-/** Section 6: whole shares, 0.25% account risk, at most 20% of equity in one stock, no leverage. */
-export function stpSize(plan: StpPlan, equity: number): StpSize | null {
-  if (!(equity > 0) || !(plan.riskPerShare > 0)) return null;
-  const riskBudget = equity * STP.riskPct;
-  const byRisk = riskBudget / plan.riskPerShare;
-  const byPosition = (equity * STP.maxPositionPct) / plan.refEntry;
-  const shares = Math.floor(Math.min(byRisk, byPosition));
+export function stpOrder(o: StpOrderInput): StpOrder | null {
+  const { plan, entry, equity } = o;
+  if (!(entry > 0) || !(equity > 0)) return null;
+  const checks: StpOrderCheck[] = [];
+  const f = (v: number) => v.toFixed(2);
+  const usd = (v: number) => `$${v.toFixed(2)}`;
+  let allowed = true;
+  const bad = (text: string) => {
+    allowed = false;
+    checks.push({ level: 'bad', text });
+  };
+
+  // 5.3 Entry price rules.
+  if (entry > plan.maxEntry) {
+    bad(`Cancel: entry ${f(entry)} is above ${f(plan.maxEntry)} (close of T + ${STP.maxGapAtr} ATR). Do not chase.`);
+  } else if (entry <= plan.stop) {
+    bad(`Cancel: entry ${f(entry)} is at or below the stop ${f(plan.stop)}.`);
+  } else {
+    checks.push({ level: 'ok', text: `Entry ${f(entry)} is inside the allowed range (above the stop ${f(plan.stop)}, at most ${f(plan.maxEntry)}).` });
+  }
+
+  // 5.4 Stop stays where the signal put it; the target moves with the real entry.
+  const riskPerShare = entry - plan.stop;
+  const target = entry + STP.targetR * riskPerShare;
+
+  // 6. Position limits.
+  if (o.openPositions >= STP_MAX_POSITIONS) {
+    bad(`You already hold ${o.openPositions} STP positions. The limit is ${STP_MAX_POSITIONS}.`);
+  }
+  const perTrade = equity * STP.riskPct;
+  const room = equity * STP_MAX_TOTAL_RISK_PCT - Math.max(0, o.openRiskUsd);
+  const riskBudget = Math.max(0, Math.min(perTrade, room));
+  if (room <= 0) {
+    bad(`Your open positions already use ${usd(o.openRiskUsd)} of risk. The total limit is ${usd(equity * STP_MAX_TOTAL_RISK_PCT)} (0.5% of equity).`);
+  } else if (room < perTrade) {
+    checks.push({ level: 'warn', text: `Only ${usd(room)} of the 0.5% total risk is left, so this trade may risk ${usd(room)} instead of ${usd(perTrade)}.` });
+  }
+
+  let shares = 0;
+  let limitedBy: StpOrder['limitedBy'] = null;
+  if (riskPerShare > 0 && riskBudget > 0) {
+    const cash = o.cash !== null && o.cash >= 0 ? o.cash : equity;
+    const caps = [
+      { by: 'risk' as const, n: riskBudget / riskPerShare },
+      { by: 'position' as const, n: (equity * STP.maxPositionPct) / entry },
+      { by: 'cash' as const, n: cash / entry },
+    ];
+    const min = caps.reduce((a, b) => (b.n < a.n ? b : a));
+    shares = Math.floor(min.n);
+    limitedBy = min.by;
+    if (shares < 1) {
+      bad(
+        limitedBy === 'risk'
+          ? `0 shares: the risk per share ${usd(riskPerShare)} is larger than the risk budget ${usd(riskBudget)}.`
+          : `0 shares: not enough ${limitedBy === 'cash' ? 'cash' : 'equity for the 20% position cap'} for one share at ${f(entry)}.`,
+      );
+    }
+  }
+
   return {
+    allowed,
+    entry,
+    stop: plan.stop,
+    riskPerShare,
+    target,
     shares,
+    positionValue: shares * entry,
+    plannedLoss: shares * Math.max(0, riskPerShare),
+    plannedGain: shares * Math.max(0, target - entry),
     riskBudget,
-    positionValue: shares * plan.refEntry,
-    plannedLoss: shares * plan.riskPerShare,
-    plannedGain: shares * (plan.target - plan.refEntry),
-    limitedBy: byRisk <= byPosition ? 'risk' : 'position',
+    limitedBy,
+    checks,
   };
 }
 
-/** Break-even win rate for a target of targetR and a 1R loss, before costs: 1 ÷ (1 + 0.8) = 55.6%. */
-export const STP_BREAKEVEN_WIN_RATE = 1 / (1 + STP.targetR);
+// ---------------------------------------------------------------------------
+// Past signals and what happened after them (section 11 rules, simplified)
+// ---------------------------------------------------------------------------
+
+export type StpOutcome = 'target' | 'stop' | 'time' | 'cancelled-gap-up' | 'cancelled-below-stop' | 'open';
+
+export interface StpPastSignal {
+  /** Signal day T. */
+  date: string;
+  plan: StpPlan;
+  outcome: StpOutcome;
+  /** Fill at the T+1 open. Null when cancelled or when T+1 is not in the data yet. */
+  entry: number | null;
+  exitDate: string | null;
+  exit: number | null;
+  /** (exit − entry) ÷ (entry − stop), before costs. */
+  r: number | null;
+}
+
+export interface StpHistory {
+  signals: StpPastSignal[];
+  /** Closed trades only (not cancelled, not open). */
+  trades: number;
+  wins: number;
+  avgR: number | null;
+  /** avgR − 0.05R cost. */
+  netR: number | null;
+}
+
+/**
+ * Every Setup A signal in the data, and the trade the rules would have made:
+ * buy at the T+1 open (cancel on a gap above the limit or below the stop), then the first of
+ * stop, 0.8R target or the close of day 3. When one day touches both stop and target, the
+ * stop counts first (daily bars cannot show the order). A gap through a level fills at the open.
+ * No slippage or commission is added to the prices; netR subtracts 0.05R per trade.
+ */
+export function stpHistory(bars: DailyBar[], qqq: DailyBar[], earningsDates: string[]): StpHistory {
+  const signals: StpPastSignal[] = [];
+  for (let n = STP.emaSlow + STP.refHighFrom + 1; n <= bars.length; n++) {
+    const r = evaluateStp(bars.slice(0, n), qqq, earningsDates);
+    if (r?.status !== 'signal' || !r.plan) continue;
+    signals.push(simulate(bars, n - 1, r.plan));
+  }
+  const closed = signals.filter((s) => s.r !== null);
+  const avgR = closed.length ? closed.reduce((a, s) => a + (s.r as number), 0) / closed.length : null;
+  return {
+    signals,
+    trades: closed.length,
+    wins: closed.filter((s) => (s.r as number) > 0).length,
+    avgR,
+    netR: avgR === null ? null : avgR - STP_COST_R,
+  };
+}
+
+function simulate(bars: DailyBar[], t: number, plan: StpPlan): StpPastSignal {
+  const base = { date: bars[t].date, plan, entry: null, exitDate: null, exit: null, r: null };
+  const day1 = bars[t + 1];
+  if (!day1) return { ...base, outcome: 'open' };
+  if (day1.open > plan.maxEntry) return { ...base, outcome: 'cancelled-gap-up' };
+  if (day1.open <= plan.stop) return { ...base, outcome: 'cancelled-below-stop' };
+  const entry = day1.open;
+  const risk = entry - plan.stop;
+  const target = entry + STP.targetR * risk;
+  const done = (k: number, exit: number, outcome: StpOutcome): StpPastSignal => ({
+    ...base,
+    entry,
+    outcome,
+    exitDate: bars[k].date,
+    exit,
+    r: (exit - entry) / risk,
+  });
+  for (let d = 0; d < STP.holdDays; d++) {
+    const k = t + 1 + d;
+    const b = bars[k];
+    if (!b) return { ...base, entry, outcome: 'open' };
+    // After day 1 the bar can open beyond a level: the fill is then at the open.
+    if (d > 0 && b.open <= plan.stop) return done(k, b.open, 'stop');
+    if (d > 0 && b.open >= target) return done(k, b.open, 'target');
+    if (b.low <= plan.stop) return done(k, plan.stop, 'stop'); // stop first when both are touched
+    if (b.high >= target) return done(k, target, 'target');
+    if (d === STP.holdDays - 1) return done(k, b.close, 'time');
+  }
+  return { ...base, entry, outcome: 'open' };
+}

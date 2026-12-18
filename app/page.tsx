@@ -11,8 +11,7 @@ import FundamentalsPanel from './components/FundamentalsPanel';
 import SnapshotStrip from './components/SnapshotStrip';
 import MuuEstimator from './components/MuuEstimator';
 import KeyLevelsPanel from './components/KeyLevelsPanel';
-import TradePlanPanel from './components/TradePlanPanel';
-import StpPanel, { StpPlanForTrade } from './components/StpPanel';
+import StpPanel from './components/StpPanel';
 import LiveQuoteBar from './components/LiveQuoteBar';
 import { LiveQuote, quoteLabel } from './lib/liveQuote';
 import { DailyBar } from './lib/bars';
@@ -21,7 +20,7 @@ import { RsResult } from './lib/relativeStrength';
 import { OptionsSummary } from './lib/optionsData';
 import type { OptionsRefreshStatus } from './lib/optionsRefresh';
 import { Fundamentals } from './lib/fundamentalsData';
-import { StpResult } from './lib/stp';
+import { StpHistory, StpResult } from './lib/stp';
 import tickers from './lib/tickers.json';
 
 const VwapChart = dynamic(() => import('./components/VwapChart'), { ssr: false });
@@ -84,7 +83,11 @@ const pickRs = (d: Record<string, unknown>) => ({
 });
 const NO_RS = { rs: null, sectorRs: null };
 const pickOptions = (d: Record<string, unknown>) => (d.options ?? null) as OptionsSummary | null;
-const pickStp = (d: Record<string, unknown>) => (d.stp ?? null) as StpResult | null;
+const pickStp = (d: Record<string, unknown>) => ({
+  stp: (d.stp ?? null) as StpResult | null,
+  history: (d.history ?? null) as StpHistory | null,
+});
+const NO_STP = { stp: null, history: null };
 
 export default function Home() {
   const [symbol, setSymbol] = useState('NVDA');
@@ -99,8 +102,6 @@ export default function Home() {
   const [anchor, setAnchor] = useState<string | null>(null);
   const [liveSecret, setLiveSecret] = useState<string | null>(null);
   const [stpEquity, setStpEquity] = useState(STP_EQUITY_DEFAULT);
-  // STP numbers copied into the Trade Plan Check. `nonce` remounts the panel with them.
-  const [tradePreset, setTradePreset] = useState<{ symbol: string; nonce: number; plan: StpPlanForTrade } | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   // Restore view state once on mount: URL params win, then localStorage, then defaults.
@@ -191,7 +192,7 @@ export default function Home() {
   const fundamentals = useKeyedResource(gate(`/api/fundamentals?symbol=${symbol}`), symbol, pickFundamentals, null);
   const { rs, sectorRs } = useKeyedResource(gate(`/api/relative-strength?symbol=${symbol}`), symbol, pickRs, NO_RS);
   const baseOptions = useKeyedResource(gate(`/api/options-levels?symbol=${symbol}`), symbol, pickOptions, null);
-  const stp = useKeyedResource(gate(`/api/stp?symbol=${symbol}`), symbol, pickStp, null);
+  const { stp, history: stpHistory } = useKeyedResource(gate(`/api/stp?symbol=${symbol}`), symbol, pickStp, NO_STP);
   // Result of the last options refresh (Refresh button). Its data replaces the daily file's
   // only for the same symbol, and only when the server returned options.
   const [optRefresh, setOptRefresh] = useState<{
@@ -290,6 +291,9 @@ export default function Home() {
     () => (anchor && lastAnchored ? { vwap: lastAnchored.vwap, from: anchor } : null),
     [anchor, lastAnchored],
   );
+
+  // Past STP signal days for the chart markers (memoized: the chart redraws markers on identity change).
+  const stpSignalDates = useMemo(() => stpHistory?.signals.map((x) => x.date) ?? [], [stpHistory]);
 
   const currentPrice = bars.length ? bars[bars.length - 1].close : 0;
   const lastBands = vwapBands.length ? vwapBands[vwapBands.length - 1] : null;
@@ -455,6 +459,7 @@ export default function Home() {
                 anchoredBands={anchoredBands}
                 earnings={pastEarnings}
                 rsEvents={rs?.events ?? []}
+                stpSignals={stpSignalDates}
                 optionsLevels={options}
                 livePrice={livePriceLine}
                 onAnchorSelect={handleAnchorSelect}
@@ -468,8 +473,10 @@ export default function Home() {
             <KeyLevelsPanel symbol={symbol} bars={bars} options={options} anchored={anchoredLevel} live={liveLevel} />
             {stp && (
               <StpPanel
+                key={symbol}
                 symbol={symbol}
                 stp={stp}
+                history={stpHistory}
                 equity={stpEquity}
                 onEquityChange={(v) => {
                   setStpEquity(v);
@@ -479,35 +486,9 @@ export default function Home() {
                     // storage blocked — keep it for this visit only
                   }
                 }}
-                onUsePlan={(plan) => {
-                  setTradePreset({ symbol, nonce: Date.now(), plan });
-                  requestAnimationFrame(() =>
-                    document.getElementById('trade-plan')?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
-                  );
-                }}
+                livePrice={liveQuote?.price ?? null}
               />
             )}
-            <div id="trade-plan" />
-            <TradePlanPanel
-              key={tradePreset?.symbol === symbol ? `${symbol}|${tradePreset.nonce}` : symbol}
-              preset={
-                tradePreset?.symbol === symbol
-                  ? {
-                      ...tradePreset.plan,
-                      note:
-                        stp?.status === 'signal'
-                          ? 'Filled from the STP plan. The 0.8R target is planned on purpose: STP needs a win rate above 55.6% before costs.'
-                          : 'Filled from the STP EXAMPLE plan (no signal today). The 0.8R target is planned on purpose: STP needs a win rate above 55.6% before costs.',
-                    }
-                  : null
-              }
-              symbol={symbol}
-              bars={bars}
-              options={options}
-              anchored={anchoredLevel}
-              earningsDate={fundamentals?.earnings.upcoming?.date ?? null}
-              livePrice={liveQuote?.price ?? null}
-            />
             <StatsPanel currentPrice={currentPrice} bands={lastBands} />
             <MuuEstimator symbol={symbol} bands={lastBands} />
             {options && (
