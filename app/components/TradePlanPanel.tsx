@@ -14,6 +14,8 @@ interface Props {
   earningsDate: string | null;
   /** Latest trade from any session; offered as a one-click entry price. */
   livePrice?: number | null;
+  /** Starting values from the STP panel. Change the component key to apply new ones. */
+  preset?: { entry: number; stop: number; target: number; riskUsd: number | null; note: string } | null;
 }
 
 const CHECK_STYLE: Record<CheckLevel, { icon: string; cls: string }> = {
@@ -52,7 +54,7 @@ function Stat({ label, value, sub, tone = 'text-white' }: { label: string; value
 }
 
 /** Render with key={symbol}: the example inputs are derived once from the bars on mount. */
-export default function TradePlanPanel({ symbol, bars, options, anchored, earningsDate, livePrice = null }: Props) {
+export default function TradePlanPanel({ symbol, bars, options, anchored, earningsDate, livePrice = null, preset = null }: Props) {
   const levels = useMemo(
     () => computeKeyLevels(bars, options, anchored, { perSide: Number.POSITIVE_INFINITY }),
     [bars, options, anchored],
@@ -64,6 +66,16 @@ export default function TradePlanPanel({ symbol, bars, options, anchored, earnin
 
   // Example starting values: a long plan at the last close, stop 1.5 ATR away, target 3 ATR away (2R).
   const [inputs, setInputs] = useState(() => {
+    if (preset) {
+      return {
+        entry: f2(preset.entry),
+        stop: f2(preset.stop),
+        target: f2(preset.target),
+        risk: preset.riskUsd !== null ? f2(preset.riskUsd) : '500',
+        // STP exits on trading day 3; 5 calendar days covers a weekend inside the hold.
+        hold: '5',
+      };
+    }
     const { stop, target } = exampleStopTarget(lastClose, atr, 'long');
     return { entry: f2(lastClose), stop: f2(stop), target: f2(target), risk: '500', hold: '10' };
   });
@@ -137,6 +149,8 @@ export default function TradePlanPanel({ symbol, bars, options, anchored, earnin
           Long / Short fills example values (stop 1.5 ATR, target 3 ATR) — replace them with your own plan
         </span>
       </div>
+
+      {preset && <p className="text-[11px] text-blue-300 mb-2">{preset.note}</p>}
 
       <div className="flex flex-wrap gap-3 mb-3">
         <Field label="Entry" value={inputs.entry} onChange={set('entry')} />

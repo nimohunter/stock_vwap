@@ -28,7 +28,9 @@ const SECTORS = JSON.parse(fs.readFileSync(path.join(LIB_DIR, 'sectors.json'), '
 // other ticker but intentionally kept out of tickers.json so they don't show as standalone
 // stock buttons — they're companions to their underlying, not independent picks.
 const LEVERAGED = Object.values(JSON.parse(fs.readFileSync(path.join(LIB_DIR, 'leveraged.json'), 'utf-8'))).map((l) => l.ticker);
-const TICKERS = [...new Set([...SINGLE, ...SECTORS, ...LEVERAGED])];
+// Benchmarks (e.g. QQQ for the STP Setup A check) are fetched but get no ticker button.
+const BENCHMARKS = JSON.parse(fs.readFileSync(path.join(LIB_DIR, 'benchmarks.json'), 'utf-8'));
+const TICKERS = [...new Set([...SINGLE, ...SECTORS, ...LEVERAGED, ...BENCHMARKS])];
 const ALPHA_KEY = process.env.ALPHA_VANTAGE_API_KEY ?? '';
 const STALE_DAYS = 1; // refetch if last bar is older than this many calendar days
 const STRICT = process.env.STRICT_FRESHNESS === '1';

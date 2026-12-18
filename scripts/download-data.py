@@ -17,7 +17,9 @@ LIB = Path(__file__).parent.parent / 'app' / 'lib'
 SINGLE = json.loads((LIB / 'tickers.json').read_text())
 # Sector ETFs power the money-flow page; VOO (their benchmark) is already in tickers.json.
 SECTORS = [s['ticker'] for s in json.loads((LIB / 'sectors.json').read_text())]
-TICKERS = list(dict.fromkeys([*SINGLE, *SECTORS]))
+# Benchmarks (e.g. QQQ for the STP Setup A check) are fetched but get no ticker button.
+BENCHMARKS = json.loads((LIB / 'benchmarks.json').read_text())
+TICKERS = list(dict.fromkeys([*SINGLE, *SECTORS, *BENCHMARKS]))
 OUT_DIR = Path(__file__).parent.parent / 'app' / 'data'
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 PERIOD = '2y'
