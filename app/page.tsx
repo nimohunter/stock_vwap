@@ -324,6 +324,12 @@ export default function Home() {
               >
                 Sector Money Flow →
               </Link>
+              <Link
+                href="/strategy"
+                className="px-3 py-1 rounded-lg text-xs font-medium bg-slate-800 text-blue-300 hover:bg-slate-700 border border-blue-500/40 transition-colors"
+              >
+                STP Strategy →
+              </Link>
             </div>
             <p className="text-slate-400 text-sm mt-1">2Y price history · rolling VWAP with ±1σ / ±2σ bands</p>
             {lastBarDate && (

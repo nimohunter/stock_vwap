@@ -46,6 +46,39 @@ export const STP_POOL = ['AAPL', 'MSFT', 'NVDA', 'GOOGL', 'AMZN', 'META', 'TSLA'
 export const STP_BENCHMARK = 'QQQ';
 
 export type StpGroup = 'Market' | 'Trend' | 'Pullback' | 'Confirmation' | 'Events';
+
+/** Section of STP_Trading_System_V1.0.md that defines each rule (anchor on the /strategy page). */
+export const STP_SECTION: Record<string, string> = {
+  'qqq-above-ema20': '4.1',
+  'qqq-ema20-up': '4.1',
+  'ema20-above-ema50': '4.2',
+  rs20: '4.2',
+  'two-down': '5.1',
+  depth: '4.3',
+  'above-ema50': '5.1',
+  confirm: '5.2',
+  earnings: '4.4',
+  order: '5.3',
+  stops: '5.4',
+  sizing: '6',
+  expectancy: '7',
+  checklist: '9',
+  backtest: '11',
+};
+/** Short rule names for compact lists. */
+export const STP_SHORT: Record<StpCheckId, string> = {
+  'qqq-above-ema20': 'QQQ > EMA20',
+  'qqq-ema20-up': 'QQQ EMA20 up',
+  'ema20-above-ema50': 'EMA20 > EMA50',
+  rs20: 'RS20 > 0',
+  'two-down': '2 down days',
+  depth: 'depth 0.5–1.5 ATR',
+  'above-ema50': 'above EMA50',
+  confirm: 'confirmation day',
+  earnings: 'no earnings',
+};
+/** "4.1" → "s4-1": the heading id used on the /strategy page. */
+export const stpAnchor = (section: string) => `s${section.replace('.', '-')}`;
 export type StpCheckId =
   | 'qqq-above-ema20'
   | 'qqq-ema20-up'

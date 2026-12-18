@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { loadLocalBars } from '@/app/lib/localData';
-import { loadFundamentals } from '@/app/lib/fundamentalsData';
-import { evaluateStp, STP_BENCHMARK, STP_POOL, stpHistory } from '@/app/lib/stp';
+import { STP_POOL } from '@/app/lib/stp';
+import { loadStp } from '@/app/lib/stpData';
 
 /** STP V1.0 Setup A check on the last daily bar. Local data only; no upstream calls. */
 export async function GET(req: NextRequest) {
@@ -10,14 +9,8 @@ export async function GET(req: NextRequest) {
   // STP is defined for large tech stocks only; ETFs such as VOO or GLD get no check.
   if (!STP_POOL.includes(symbol)) return NextResponse.json({ symbol, stp: null, history: null });
   try {
-    const earnings = loadFundamentals(symbol)?.earnings;
-    const earningsDates = [earnings?.upcoming?.date, ...(earnings?.past ?? []).map((e) => e.date)].filter(
-      (d): d is string => !!d,
-    );
-    const bars = loadLocalBars(symbol);
-    const qqq = loadLocalBars(STP_BENCHMARK);
     return NextResponse.json(
-      { symbol, stp: evaluateStp(bars, qqq, earningsDates), history: stpHistory(bars, qqq, earningsDates) },
+      { symbol, ...loadStp(symbol) },
       { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=600' } },
     );
   } catch (e) {

@@ -1,12 +1,16 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import {
   STP,
   STP_BREAKEVEN_WIN_RATE,
   STP_BREAKEVEN_WITH_COST,
   STP_COST_R,
   STP_MAX_POSITIONS,
+  STP_SECTION,
+  STP_SHORT,
+  stpAnchor,
   StpCheck,
   stpExpectancy,
   StpGroup,
@@ -101,6 +105,8 @@ export default function StpPanel({ symbol, stp, history, equity, onEquityChange,
   const [positions, setPositions] = useState(0);
   const [openRisk, setOpenRisk] = useState('0');
   const [manual, setManual] = useState<boolean[]>(MANUAL.map(() => false));
+  // Closed by default; a signal day opens it, because then the order check matters.
+  const [open, setOpen] = useState(stp.status === 'signal');
 
   const passed = stp.checks.filter((c) => c.pass === true).length;
   const isSignal = stp.status === 'signal';
@@ -149,205 +155,246 @@ export default function StpPanel({ symbol, stp, history, equity, onEquityChange,
             {STATUS[stp.status].text}
           </span>
         </span>
-        <span className="text-[11px] text-slate-500">
-          Strong stock, two-day pullback · long only · T = {stp.date} (last daily bar)
+        <span className="flex items-center gap-3 text-[11px] text-slate-500">
+          <span>Strong stock, two-day pullback · long only · T = {stp.date}</span>
+          <Link href="/strategy" className="text-blue-300 hover:underline">
+            Read the rules →
+          </Link>
+          <button
+            onClick={() => setOpen((o) => !o)}
+            className="px-2 py-1 rounded border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-700"
+            aria-expanded={open}
+          >
+            {open ? 'Hide details ▴' : 'Show details ▾'}
+          </button>
         </span>
       </div>
 
-      <p className="text-sm text-slate-300 mb-3">{summary}</p>
+      <p className="text-sm text-slate-300">{summary}</p>
 
-      {/* 1. Signal rules */}
-      <div className="grid md:grid-cols-2 gap-x-6 gap-y-2">
-        {GROUPS.map((g) => {
-          const items = stp.checks.filter((c: StpCheck) => c.group === g);
-          if (!items.length) return null;
-          return (
-            <div key={g}>
-              <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">{g}</p>
-              <ul className="flex flex-col gap-0.5 text-sm">
-                {items.map((c) => (
-                  <li key={c.id} className="flex gap-2">
-                    <Mark pass={c.pass} />
-                    <span>
-                      <span className="text-slate-200">{c.label}</span>
-                      <span className="block text-[11px] text-slate-500 tabular-nums">{c.detail}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* 2. Order check for the entry day */}
-      {plan && (
-        <div className={SECTION}>
-          <p className={SECTION_TITLE}>Order check for the entry day ({plan.entryDate})</p>
-          <p className={`text-sm border rounded px-3 py-2 mb-3 ${verdict.cls}`}>{verdict.text}</p>
-
-          <div className="flex flex-wrap gap-3 mb-3 items-end">
-            <Input label="Entry price" value={entry} onChange={setEntry} hint="Your real fill price, or the price you expect" />
-            <Input label="Account equity $" value={equity} onChange={onEquityChange} />
-            <Input label="Cash $" value={cash} onChange={setCash} placeholder="= equity" hint="Cash you can use. Empty = same as equity" />
-            <label className="flex flex-col gap-0.5">
-              <span className="text-[10px] uppercase tracking-wide text-slate-500">Open STP positions</span>
-              <select
-                value={positions}
-                onChange={(e) => setPositions(Number(e.target.value))}
-                className="w-28 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-blue-500"
+      {!open && (
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {stp.checks
+            .filter((c) => c.pass !== true)
+            .map((c) => (
+              <Link
+                key={c.id}
+                href={`/strategy#${stpAnchor(STP_SECTION[c.id])}`}
+                title={c.detail}
+                className={`text-[11px] px-1.5 py-0.5 rounded border hover:bg-slate-700 ${
+                  c.pass === null ? 'border-slate-600 text-slate-400' : 'border-red-500/40 text-red-300'
+                }`}
               >
-                {Array.from({ length: STP_MAX_POSITIONS + 1 }, (_, n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Input label="Their risk $" value={openRisk} onChange={setOpenRisk} hint="Planned risk (entry − stop) × shares of your open STP positions" />
-            <button
-              onClick={() => setEntry(f2(plan.refEntry))}
-              className="text-[11px] px-2.5 py-1.5 rounded border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-700 transition-colors"
-            >
-              Entry = close of T {f2(plan.refEntry)}
-            </button>
-            {livePrice !== null && (
-              <button
-                onClick={() => setEntry(f2(livePrice))}
-                className="text-[11px] px-2.5 py-1.5 rounded border border-yellow-400/40 bg-slate-900 text-yellow-300 hover:bg-slate-700 transition-colors"
-                title="The latest trade from the live quote. Before the open this is a pre-market or overnight price, not the opening price."
-              >
-                Entry = latest trade {f2(livePrice)}
-              </button>
-            )}
-          </div>
-
-          {order ? (
-            <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-sm mb-3">
-                <Stat label="Cancel if open above" value={f2(plan.maxEntry)} sub={`close of T + ${STP.maxGapAtr} ATR (ATR ${f2(plan.atr)})`} tone="text-amber-300" />
-                <Stat label="Stop" value={f2(order.stop)} sub={`lowest low of 3 days − ${STP.stopBufferAtr} ATR`} tone="text-red-400" />
-                <Stat label="Target (0.8R)" value={f2(order.target)} sub={`entry + 0.8 × ${f2(order.riskPerShare)}`} tone="text-green-400" />
-                <Stat label="Time exit" value={plan.exitDate} sub="sell at the close of day 3" />
-                <Stat
-                  label="Shares"
-                  value={order.shares.toLocaleString('en-US')}
-                  sub={`${money(order.positionValue)} · limited by ${order.limitedBy === 'risk' ? 'risk' : order.limitedBy === 'position' ? '20% cap' : order.limitedBy === 'cash' ? 'cash' : '—'}`}
-                />
-                <Stat label="Risk budget" value={money(order.riskBudget)} sub="0.25% of equity, within 0.5% total" />
-                <Stat label="Planned loss / gain" value={`${money(order.plannedLoss)} / ${money(order.plannedGain)}`} sub="gaps can lose more than this" />
-              </div>
-
-              <ul className="flex flex-col gap-1 text-sm mb-3">
-                {order.checks.map((c, i) => (
-                  <li key={i} className="flex gap-2">
-                    <span className={`font-bold w-3 shrink-0 ${c.level === 'ok' ? 'text-green-400' : c.level === 'warn' ? 'text-amber-300' : 'text-red-400'}`}>
-                      {c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '✕'}
-                    </span>
-                    <span className="text-slate-300">{c.text}</span>
-                  </li>
-                ))}
-                {MANUAL.map((text, i) => (
-                  <li key={text}>
-                    <label className="flex gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={manual[i]}
-                        onChange={(e) => setManual((m) => m.map((v, k) => (k === i ? e.target.checked : v)))}
-                        className="mt-1 accent-blue-500"
-                      />
-                      <span className={manual[i] ? 'text-slate-300' : 'text-amber-300'}>{text}</span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
-
-              <p className="text-[11px] text-slate-400">
-                Expected value per trade (0.8R win, 1R loss, {STP_COST_R}R cost):{' '}
-                {[0.55, 0.6, 0.65, 0.7].map((w) => (
-                  <span key={w} className={`ml-1.5 tabular-nums ${stpExpectancy(w) > 0 ? 'text-green-300' : 'text-red-300'}`}>
-                    {(w * 100).toFixed(0)}% wins: {signedR(stpExpectancy(w))}
-                  </span>
-                ))}
-                . Break-even win rate: {(STP_BREAKEVEN_WIN_RATE * 100).toFixed(1)}% before costs,{' '}
-                {(STP_BREAKEVEN_WITH_COST * 100).toFixed(1)}% after costs.
-              </p>
-            </>
-          ) : (
-            <p className="text-sm text-red-400">Enter a positive entry price and account equity.</p>
+                {c.pass === null ? '?' : '✕'} {STP_SHORT[c.id]}
+              </Link>
+            ))}
+          {history && history.signals.length > 0 && (
+            <span className="text-[11px] text-slate-500 self-center ml-1">
+              {`· ${history.signals.length} past signal${history.signals.length > 1 ? 's' : ''} (blue "STP" arrows on the chart)`}
+            </span>
           )}
         </div>
       )}
 
-      {/* 3. Past signals */}
-      {history && (
-        <div className={SECTION}>
-          <p className={SECTION_TITLE}>
-            Past signals in this stock&apos;s data ({history.signals.length}) — blue &quot;STP&quot; arrows on the chart
-          </p>
-          {history.signals.length === 0 ? (
-            <p className="text-sm text-slate-400">No Setup A signal in the data for {symbol}.</p>
-          ) : (
-            <>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm tabular-nums">
-                  <thead>
-                    <tr className="text-[10px] uppercase tracking-wide text-slate-500 text-left">
-                      <th className="py-1 pr-3 font-normal">Signal day (T)</th>
-                      <th className="py-1 pr-3 font-normal">Entry day</th>
-                      <th className="py-1 pr-3 font-normal text-right">Entry (open)</th>
-                      <th className="py-1 pr-3 font-normal text-right">Stop</th>
-                      <th className="py-1 pr-3 font-normal text-right">Target</th>
-                      <th className="py-1 pr-3 font-normal">Exit day</th>
-                      <th className="py-1 pr-3 font-normal text-right">Exit</th>
-                      <th className="py-1 pr-3 font-normal">Result</th>
-                      <th className="py-1 font-normal text-right">R</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...history.signals].reverse().map((s) => {
-                      const target = s.entry !== null ? s.entry + STP.targetR * (s.entry - s.plan.stop) : s.plan.target;
-                      return (
-                        <tr key={s.date} className="border-t border-slate-700/60">
-                          <td className="py-1 pr-3 text-slate-200">{s.date}</td>
-                          <td className="py-1 pr-3 text-slate-400">{s.plan.entryDate}</td>
-                          <td className="py-1 pr-3 text-right">{s.entry !== null ? f2(s.entry) : '—'}</td>
-                          <td className="py-1 pr-3 text-right text-red-300">{f2(s.plan.stop)}</td>
-                          <td className="py-1 pr-3 text-right text-green-300">{f2(target)}</td>
-                          <td className="py-1 pr-3 text-slate-400">{s.exitDate ?? '—'}</td>
-                          <td className="py-1 pr-3 text-right">{s.exit !== null ? f2(s.exit) : '—'}</td>
-                          <td className={`py-1 pr-3 ${OUTCOME[s.outcome].cls}`}>{OUTCOME[s.outcome].text}</td>
-                          <td className={`py-1 text-right ${s.r === null ? 'text-slate-500' : s.r > 0 ? 'text-green-400' : 'text-red-400'}`}>
-                            {s.r !== null ? signedR(s.r) : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+      {open && (
+        <div className="mt-3">
+          {/* 1. Signal rules */}
+          <div className="grid md:grid-cols-2 gap-x-6 gap-y-2">
+            {GROUPS.map((g) => {
+              const items = stp.checks.filter((c: StpCheck) => c.group === g);
+              if (!items.length) return null;
+              return (
+                <div key={g}>
+                  <p className="text-[10px] uppercase tracking-wide text-slate-500 mb-0.5">{g}</p>
+                  <ul className="flex flex-col gap-0.5 text-sm">
+                    {items.map((c) => (
+                      <li key={c.id} className="flex gap-2">
+                        <Mark pass={c.pass} />
+                        <span>
+                          <span className="text-slate-200">{c.label}</span>{' '}
+                          <Link href={`/strategy#${stpAnchor(STP_SECTION[c.id])}`} className="text-[10px] text-blue-300 hover:underline">
+                            §{STP_SECTION[c.id]}
+                          </Link>
+                          <span className="block text-[11px] text-slate-500 tabular-nums">{c.detail}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* 2. Order check for the entry day */}
+          {plan && (
+            <div className={SECTION}>
+              <p className={SECTION_TITLE}>Order check for the entry day ({plan.entryDate})</p>
+              <p className={`text-sm border rounded px-3 py-2 mb-3 ${verdict.cls}`}>{verdict.text}</p>
+
+              <div className="flex flex-wrap gap-3 mb-3 items-end">
+                <Input label="Entry price" value={entry} onChange={setEntry} hint="Your real fill price, or the price you expect" />
+                <Input label="Account equity $" value={equity} onChange={onEquityChange} />
+                <Input label="Cash $" value={cash} onChange={setCash} placeholder="= equity" hint="Cash you can use. Empty = same as equity" />
+                <label className="flex flex-col gap-0.5">
+                  <span className="text-[10px] uppercase tracking-wide text-slate-500">Open STP positions</span>
+                  <select
+                    value={positions}
+                    onChange={(e) => setPositions(Number(e.target.value))}
+                    className="w-28 bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm text-white focus:outline-none focus:border-blue-500"
+                  >
+                    {Array.from({ length: STP_MAX_POSITIONS + 1 }, (_, n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Input label="Their risk $" value={openRisk} onChange={setOpenRisk} hint="Planned risk (entry − stop) × shares of your open STP positions" />
+                <button
+                  onClick={() => setEntry(f2(plan.refEntry))}
+                  className="text-[11px] px-2.5 py-1.5 rounded border border-slate-600 bg-slate-900 text-slate-300 hover:bg-slate-700 transition-colors"
+                >
+                  Entry = close of T {f2(plan.refEntry)}
+                </button>
+                {livePrice !== null && (
+                  <button
+                    onClick={() => setEntry(f2(livePrice))}
+                    className="text-[11px] px-2.5 py-1.5 rounded border border-yellow-400/40 bg-slate-900 text-yellow-300 hover:bg-slate-700 transition-colors"
+                    title="The latest trade from the live quote. Before the open this is a pre-market or overnight price, not the opening price."
+                  >
+                    Entry = latest trade {f2(livePrice)}
+                  </button>
+                )}
               </div>
-              {history.trades > 0 && history.avgR !== null && history.netR !== null && (
-                <p className="text-[11px] text-slate-400 mt-2">
-                  {history.trades} finished trade{history.trades > 1 ? 's' : ''}: {history.wins} win{history.wins === 1 ? '' : 's'} (
-                  {((history.wins / history.trades) * 100).toFixed(0)}%). Average {signedR(history.avgR)} before costs,{' '}
-                  {signedR(history.netR)} after {STP_COST_R}R cost.{' '}
-                  <span className="text-amber-300">
-                    Warning: {history.trades} trade{history.trades > 1 ? 's are' : ' is'} far too few to judge the system. The STP file asks for 200 or more.
-                  </span>
-                </p>
+
+              {order ? (
+                <>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 text-sm mb-3">
+                    <Stat label="Cancel if open above" value={f2(plan.maxEntry)} sub={`close of T + ${STP.maxGapAtr} ATR (ATR ${f2(plan.atr)})`} tone="text-amber-300" />
+                    <Stat label="Stop" value={f2(order.stop)} sub={`lowest low of 3 days − ${STP.stopBufferAtr} ATR`} tone="text-red-400" />
+                    <Stat label="Target (0.8R)" value={f2(order.target)} sub={`entry + 0.8 × ${f2(order.riskPerShare)}`} tone="text-green-400" />
+                    <Stat label="Time exit" value={plan.exitDate} sub="sell at the close of day 3" />
+                    <Stat
+                      label="Shares"
+                      value={order.shares.toLocaleString('en-US')}
+                      sub={`${money(order.positionValue)} · limited by ${order.limitedBy === 'risk' ? 'risk' : order.limitedBy === 'position' ? '20% cap' : order.limitedBy === 'cash' ? 'cash' : '—'}`}
+                    />
+                    <Stat label="Risk budget" value={money(order.riskBudget)} sub="0.25% of equity, within 0.5% total" />
+                    <Stat label="Planned loss / gain" value={`${money(order.plannedLoss)} / ${money(order.plannedGain)}`} sub="gaps can lose more than this" />
+                  </div>
+
+                  <ul className="flex flex-col gap-1 text-sm mb-3">
+                    {order.checks.map((c, i) => (
+                      <li key={i} className="flex gap-2">
+                        <span className={`font-bold w-3 shrink-0 ${c.level === 'ok' ? 'text-green-400' : c.level === 'warn' ? 'text-amber-300' : 'text-red-400'}`}>
+                          {c.level === 'ok' ? '✓' : c.level === 'warn' ? '!' : '✕'}
+                        </span>
+                        <span className="text-slate-300">{c.text}</span>
+                      </li>
+                    ))}
+                    {MANUAL.map((text, i) => (
+                      <li key={text}>
+                        <label className="flex gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={manual[i]}
+                            onChange={(e) => setManual((m) => m.map((v, k) => (k === i ? e.target.checked : v)))}
+                            className="mt-1 accent-blue-500"
+                          />
+                          <span className={manual[i] ? 'text-slate-300' : 'text-amber-300'}>{text}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <p className="text-[11px] text-slate-400">
+                    Expected value per trade (0.8R win, 1R loss, {STP_COST_R}R cost):{' '}
+                    {[0.55, 0.6, 0.65, 0.7].map((w) => (
+                      <span key={w} className={`ml-1.5 tabular-nums ${stpExpectancy(w) > 0 ? 'text-green-300' : 'text-red-300'}`}>
+                        {(w * 100).toFixed(0)}% wins: {signedR(stpExpectancy(w))}
+                      </span>
+                    ))}
+                    . Break-even win rate: {(STP_BREAKEVEN_WIN_RATE * 100).toFixed(1)}% before costs,{' '}
+                    {(STP_BREAKEVEN_WITH_COST * 100).toFixed(1)}% after costs.
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm text-red-400">Enter a positive entry price and account equity.</p>
               )}
-              <p className="text-[11px] text-slate-500 mt-1">
-                How a past trade is counted: buy at the entry-day open (cancelled when the open is above the limit or at or below the stop), then
-                the first of stop, 0.8R target, or the day-3 close. When one day touches both stop and target, the stop counts first. No
-                slippage or commission is added to the prices.
+            </div>
+          )}
+
+          {/* 3. Past signals */}
+          {history && (
+            <div className={SECTION}>
+              <p className={SECTION_TITLE}>
+                Past signals in this stock&apos;s data ({history.signals.length}) — blue &quot;STP&quot; arrows on the chart
               </p>
-            </>
+              {history.signals.length === 0 ? (
+                <p className="text-sm text-slate-400">No Setup A signal in the data for {symbol}.</p>
+              ) : (
+                <>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm tabular-nums">
+                      <thead>
+                        <tr className="text-[10px] uppercase tracking-wide text-slate-500 text-left">
+                          <th className="py-1 pr-3 font-normal">Signal day (T)</th>
+                          <th className="py-1 pr-3 font-normal">Entry day</th>
+                          <th className="py-1 pr-3 font-normal text-right">Entry (open)</th>
+                          <th className="py-1 pr-3 font-normal text-right">Stop</th>
+                          <th className="py-1 pr-3 font-normal text-right">Target</th>
+                          <th className="py-1 pr-3 font-normal">Exit day</th>
+                          <th className="py-1 pr-3 font-normal text-right">Exit</th>
+                          <th className="py-1 pr-3 font-normal">Result</th>
+                          <th className="py-1 font-normal text-right">R</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[...history.signals].reverse().map((s) => {
+                          const target = s.entry !== null ? s.entry + STP.targetR * (s.entry - s.plan.stop) : s.plan.target;
+                          return (
+                            <tr key={s.date} className="border-t border-slate-700/60">
+                              <td className="py-1 pr-3 text-slate-200">{s.date}</td>
+                              <td className="py-1 pr-3 text-slate-400">{s.plan.entryDate}</td>
+                              <td className="py-1 pr-3 text-right">{s.entry !== null ? f2(s.entry) : '—'}</td>
+                              <td className="py-1 pr-3 text-right text-red-300">{f2(s.plan.stop)}</td>
+                              <td className="py-1 pr-3 text-right text-green-300">{f2(target)}</td>
+                              <td className="py-1 pr-3 text-slate-400">{s.exitDate ?? '—'}</td>
+                              <td className="py-1 pr-3 text-right">{s.exit !== null ? f2(s.exit) : '—'}</td>
+                              <td className={`py-1 pr-3 ${OUTCOME[s.outcome].cls}`}>{OUTCOME[s.outcome].text}</td>
+                              <td className={`py-1 text-right ${s.r === null ? 'text-slate-500' : s.r > 0 ? 'text-green-400' : 'text-red-400'}`}>
+                                {s.r !== null ? signedR(s.r) : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {history.trades > 0 && history.avgR !== null && history.netR !== null && (
+                    <p className="text-[11px] text-slate-400 mt-2">
+                      {history.trades} finished trade{history.trades > 1 ? 's' : ''}: {history.wins} win{history.wins === 1 ? '' : 's'} (
+                      {((history.wins / history.trades) * 100).toFixed(0)}%). Average {signedR(history.avgR)} before costs,{' '}
+                      {signedR(history.netR)} after {STP_COST_R}R cost.{' '}
+                      <span className="text-amber-300">
+                        Warning: {history.trades} trade{history.trades > 1 ? 's are' : ' is'} far too few to judge the system. The STP file asks for 200 or more.
+                      </span>
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    How a past trade is counted: buy at the entry-day open (cancelled when the open is above the limit or at or below the stop), then
+                    the first of stop, 0.8R target, or the day-3 close. When one day touches both stop and target, the stop counts first. No
+                    slippage or commission is added to the prices.
+                  </p>
+                </>
+              )}
+            </div>
           )}
         </div>
       )}
 
       <p className="text-[11px] text-slate-500 mt-3">
-        Rules from STP_Trading_System_V1.0.md. Daily bars only; the last bar must be a finished trading day. Trading days here are
+        Rules from docs/STP_Trading_System_V1.0.md. Daily bars only; the last bar must be a finished trading day. Trading days here are
         weekdays: market holidays are not skipped. The STP file says this system is not yet tested and has no proven positive
         expectancy. Not investment advice.
       </p>
